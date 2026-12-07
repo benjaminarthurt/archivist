@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Archivist \u2014 Network Rail",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A narrow, always-on network panel along the edge of the screen. See every connection a page makes, filtered by type.",
   "minimum_chrome_version": "116",
   "permissions": [

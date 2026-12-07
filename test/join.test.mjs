@@ -322,6 +322,41 @@ await check('a live playlist is joined, and says it is still being written', asy
   assert.equal(result.live, true);
 });
 
+await check('a playlist past the segment ceiling is refused before fetching', async () => {
+  const lines = ['#EXTM3U', '#EXT-X-MEDIA-SEQUENCE:0'];
+  for (let i = 0; i <= 20000; i += 1) lines.push('#EXTINF:4.000,', `seg-${i}.ts`);
+  lines.push('#EXT-X-ENDLIST', '');
+  serve(BASE, lines.join('\n'));
+
+  const result = await ask({ type: 'hls', url: BASE });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /20001 segments is past the 20000 ceiling/);
+  // The count is checked before any segment is asked for, so a refusal is free.
+  assert.deepEqual(asked, [BASE], `fetched ${asked.length} URLs for a refused playlist`);
+});
+
+await check('a long playlist inside the ceiling is accepted', async () => {
+  // 5000 segments: past the old 4000 ceiling, well inside the new one.
+  const lines = ['#EXTM3U', '#EXT-X-MEDIA-SEQUENCE:0'];
+  for (let i = 0; i < 5000; i += 1) {
+    lines.push('#EXTINF:4.000,', `seg-${i}.ts`);
+    serve(`https://cdn3.example.com/v/seg-${i}.ts`, bytes(i & 0xff));
+  }
+  lines.push('#EXT-X-ENDLIST', '');
+  serve(BASE, lines.join('\n'));
+
+  const result = await ask({ type: 'hls', url: BASE });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.segments, 5000);
+  assert.equal(result.bytes, 5000);
+  assert.equal(result.duration, 20000);
+  // Order still holds across five thousand of them.
+  const joined = await joinedBytes();
+  assert.equal(joined[0], 0);
+  assert.equal(joined[255], 255);
+  assert.equal(joined[256], 0, 'the byte pattern repeats every 256 segments');
+});
+
 console.log(`${passed} passed, ${fails.length} failed`);
 for (const line of fails) console.log('  FAIL ' + line);
 process.exit(fails.length ? 1 : 0);

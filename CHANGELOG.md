@@ -4,6 +4,21 @@ Versions here are the `version` field in `manifest.json`, which is what Chrome
 shows on the extension's card. Bump it with any change you will reload for —
 the number on the card is the quickest way to tell whether the reload took.
 
+## 0.3.1
+
+Higher ceilings on an HLS join: **20,000 segments** (about 22 hours of a
+four-second-segment video) and **4 GB**, up from 4000 and 512 MB.
+
+The numbers could be raised because what they guard against changed. Segments
+were accumulated as an array of `Uint8Array`, so the whole video had to fit in
+the offscreen document's heap before the file could be written. Each segment is
+now turned into a `Blob` as it arrives, which hands it to Chrome's blob store —
+backed by disk for anything large — and lets the decoded bytes be collected. A
+long video no longer has to be held in memory all at once.
+
+The segment ceiling is still checked before the first segment is requested, so
+refusing an over-long playlist costs one fetch.
+
 ## 0.3.0
 
 ### HLS video, archived as one file

@@ -307,6 +307,11 @@ file:
 The file is named for what was written, not for what was requested:
 `9566.m3u8` becomes `9566.mp4`.
 
+Each segment becomes a Blob as it arrives rather than being held as an array
+of bytes, so Chrome can page a long video to disk instead of keeping all of it
+in the offscreen document's heap. That is what makes a multi-hour archive
+reasonable rather than a way to run the tab out of memory.
+
 While the join runs, the Activity log reports progress at quarters, and the
 segments the page pulls for itself are skipped — saving those as well would
 litter the folder with hundreds of unplayable fragments. That skip is logged
@@ -322,8 +327,10 @@ once per stream.
   file that silently skips a few seconds.
 - **A live stream gives you only its current window.** What is listed is what
   can be had, and the saved file is marked *still being written*.
-- **Ceilings apply:** 4000 segments, 512 MB. Past either, the job stops and
-  says so rather than exhausting memory.
+- **Ceilings apply:** 20,000 segments (around 22 hours at the usual four
+  seconds each) and 4 GB. Past either, the job stops and says so. The segment
+  count is checked before anything is fetched, so that refusal is free; the
+  size is checked as the bytes arrive.
 - **Seeking may want a remux.** A joined `.ts` plays, but players differ on
   seeking within one. `ffmpeg -i saved.ts -c copy saved.mp4` fixes it without
   re-encoding.

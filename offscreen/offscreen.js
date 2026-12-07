@@ -18,9 +18,17 @@ const PROBE_TIMEOUT_MS = 15000;
 const JOIN_TIMEOUT_MS = 60000;
 /** Segment fetches in flight. Enough to saturate a link, few enough to be polite. */
 const HLS_CONCURRENCY = 6;
-/** Ceilings, so a live stream or a feature film cannot exhaust memory. */
-const HLS_MAX_BYTES = 512 * 1024 * 1024;
-const HLS_MAX_SEGMENTS = 4000;
+/**
+ * Ceilings, so a live stream cannot run until something breaks.
+ *
+ * Each segment is turned into a Blob as it arrives rather than being kept as
+ * an array of bytes, which is what makes numbers this size reasonable: Chrome
+ * backs a large Blob with disk, so a long video no longer has to fit in the
+ * offscreen document's heap all at once. 20,000 segments is around 22 hours at
+ * the usual four seconds each.
+ */
+const HLS_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+const HLS_MAX_SEGMENTS = 20000;
 /** Longest edge of the preview kept for the Saved list. */
 const THUMB_MAX = 72;
 
@@ -217,7 +225,10 @@ async function hls({ url, wantDimensions, wantDuration, wantThumb }) {
   const total = playlist.segments.length;
   if (!total) return { ok: false, error: 'playlist lists no segments' };
   if (total > HLS_MAX_SEGMENTS) {
-    return { ok: false, error: `${total} segments is past the ${HLS_MAX_SEGMENTS} ceiling` };
+    return {
+      ok: false,
+      error: `${total} segments is past the ${HLS_MAX_SEGMENTS} ceiling`,
+    };
   }
 
   const method = playlist.encryption?.method;
@@ -234,8 +245,8 @@ async function hls({ url, wantDimensions, wantDuration, wantThumb }) {
   if (playlist.initUrl) {
     const got = await fetchBytes(playlist.initUrl);
     if (!got.ok) return { ok: false, error: `init segment: ${got.error}` };
-    init = got.bytes;
-    bytes += init.byteLength;
+    init = new Blob([got.bytes]);
+    bytes += init.size;
   }
 
   const keys = new Map();
@@ -267,11 +278,16 @@ async function hls({ url, wantDimensions, wantDuration, wantThumb }) {
         }
         data = plain.bytes;
       }
-      parts[slot] = data;
-      bytes += data.byteLength;
+      // A Blob, not the bytes: this hands the data to Chrome's blob store,
+      // which can page it to disk, and lets the decoded array be collected.
+      // Keeping every segment as a Uint8Array is what used to put a ceiling on
+      // the length of video that could be archived.
+      parts[slot] = new Blob([data]);
+      bytes += parts[slot].size;
+      data = undefined;
       done += 1;
       if (bytes > HLS_MAX_BYTES) {
-        failed = `past the ${Math.round(HLS_MAX_BYTES / 1048576)} MB ceiling`;
+        failed = `past the ${Math.round(HLS_MAX_BYTES / 1073741824)} GB ceiling`;
         return;
       }
       const quarter = Math.floor((done / total) * 4);
