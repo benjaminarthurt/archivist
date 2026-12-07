@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Network Rail</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="bar-row">
+        <button id="record" class="icon-btn" title="Pause recording" aria-pressed="true">
+          <span class="rec-dot"></span><span class="rec-label">Rec</span>
+        </button>
+        <button id="clear" class="icon-btn" title="Clear the log">Clear</button>
+        <button id="lock" class="icon-btn" title="Follow the active tab" aria-pressed="false">
+          Follow
+        </button>
+        <span class="spacer"></span>
+        <button
+          id="deep"
+          class="icon-btn"
+          title="Deep capture: attach the debugger for bodies, real sizes and full timing"
+          aria-pressed="false"
+        >
+          Deep
+        </button>
+        <button
+          id="arch"
+          class="icon-btn"
+          title="Archive: save matching responses to disk"
+          aria-pressed="false"
+        >
+          Arch
+        </button>
+        <button id="export" class="icon-btn" title="Copy the whole log as JSON">Export</button>
+      </div>
+
+      <div class="bar-row">
+        <input
+          id="query"
+          type="search"
+          placeholder="Filter  ·  status:404  method:post  domain:  mime:  -minus"
+          spellcheck="false"
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="chips" id="chips" role="group" aria-label="Filter by resource type"></div>
+
+      <div class="summary" id="summary"></div>
+    </header>
+
+    <div id="target" class="target"></div>
+
+    <main id="list" class="list" tabindex="0">
+      <p class="empty" id="empty">No requests yet. Reload the page to capture its load.</p>
+    </main>
+
+    <section id="detail" class="detail" hidden>
+      <div class="detail-bar">
+        <button id="detail-back" class="icon-btn">&larr; Back</button>
+        <span class="spacer"></span>
+        <button id="copy-url" class="icon-btn" title="Copy the URL">URL</button>
+        <button id="copy-curl" class="icon-btn" title="Copy as a curl command">cURL</button>
+      </div>
+      <nav class="detail-tabs" id="detail-tabs"></nav>
+      <div class="detail-body" id="detail-body"></div>
+    </section>
+
+    <section id="archive" class="detail" hidden>
+      <div class="detail-bar">
+        <button id="archive-back" class="icon-btn">&larr; Back</button>
+        <span class="spacer"></span>
+        <button id="archive-forget" class="icon-btn" title="Archive these URLs again if seen">
+          Reset seen
+        </button>
+      </div>
+      <div class="detail-body" id="archive-body"></div>
+    </section>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

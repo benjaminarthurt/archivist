@@ -1,0 +1,103 @@
+# Changelog
+
+Versions here are the `version` field in `manifest.json`, which is what Chrome
+shows on the extension's card. Bump it with any change you will reload for —
+the number on the card is the quickest way to tell whether the reload took.
+
+## 0.2.0
+
+Everything below landed as one stretch of work on top of 0.1.0 and was never
+released separately, so it is one entry rather than four invented ones.
+
+**Reload required.** `manifest.json` gained the `downloads`, `downloads.open`
+and `offscreen` permissions. Previews also need **Allow access to file URLs**,
+which you turn on by hand in `chrome://extensions` → Details.
+
+### Archiving
+
+- Rules that save matching responses under your Downloads folder, with presets
+  for images ≥ 200px, audio, and video ≥ 200px.
+- Two-phase matching: type, URL, MIME and declared size are decided from
+  metadata; pixel dimensions and duration wait for the real bytes.
+- An offscreen document fetches, measures and holds the bytes, because an MV3
+  service worker can make neither a blob URL nor a DOM.
+- Filenames are scrubbed for Windows and for `..`, with a query-string digest
+  so variants of one path do not collide.
+
+### Getting past a refusal
+
+- When a server refuses the re-request — a `Referer` check, usually — and deep
+  capture is on for the tab, the archiver salvages the file from the bytes
+  Chrome already handed the page, and marks it `via deep`.
+- Failed entries are retried on the next load, so turning deep capture on and
+  reloading picks up what the first pass missed.
+- Bodies over 24 MB are refused with a reason; they cross two message
+  boundaries as base64.
+
+### The Saved tab
+
+- A record of every file written, in `chrome.storage.local`, so it survives the
+  worker being evicted and the browser restarting. *Activity* covers only the
+  current session and now says so.
+- A gallery of thumbnails — 72 px JPEGs of the bytes actually written, made in
+  the offscreen document before the blob is released — grouped by host.
+- Click a tile for that file: a preview read back off disk (images shown, video
+  and audio with controls), the measurements, the rule, the source URL, and
+  Open / Folder / Copy URL / Forget.
+- Filter by name, host or rule; Copy list as TSV; Clear list keeps the files.
+
+### Per-host manifests
+
+- `archivist-manifest.json` in each host's folder, listing every file with its
+  source URL, rule, type, size, dimensions or duration, and when it landed.
+- Written automatically 15 seconds after a host goes quiet, and at least every
+  90 seconds while files keep arriving; flushed when the panel closes or
+  archiving is switched off. Turn it off with *Keep a manifest in each folder*.
+- **manifest** on a host heading writes one on demand.
+- A download Chrome reported as interrupted is listed but not counted, so the
+  header describes what should actually be in the folder.
+
+### Streamed video and audio
+
+- *Save video and audio when they start*: a `<video>` keeps its request open
+  until playback reaches the end, so waiting for completion meant saving a
+  video only if you watched all of it. This acts on the response headers and
+  fetches the file itself. Off by default — it downloads the file even if you
+  stop after a second.
+- Size rules on a range response are judged on the whole file from
+  `Content-Range`, not on the first chunk the player asked for.
+
+### Fixes
+
+- Timing bars rendered full width: `.track`/`.fill` were inline spans.
+- Rows never showed the HTTP method, so a GET 422 and a POST 422 looked alike.
+- The search field painted light-on-dark because `color-scheme` was undeclared.
+- The summary label did not flip from "declared" to "transferred" when deep
+  capture was switched on.
+- A folder of `../..` survived scrubbing as `_.._`, which `chrome.downloads`
+  can still reject.
+- The service worker failed to register: a refactor deleted a function that
+  `initArchive` still called.
+- The Saved toolbar stayed on screen in the item view, because an author
+  `display: flex` overrides the browser's rule for `[hidden]`.
+
+### Tests
+
+`node test/run.mjs` runs all five suites. Two exist because of bugs that
+shipped: `parse.mjs` (`node --check` parses a `.js` file as a classic script,
+so module syntax can slip past it) and `boot.test.mjs` (nothing ever loaded the
+worker, so a missing function only showed up as a failed registration).
+
+## 0.1.0
+
+The rail: a narrow side panel listing every connection a page makes, filtered
+by type, with a detail view for each request.
+
+- `webRequest` collector, always on, metadata only, invisible to the page.
+- `chrome.debugger` collector, opt-in per tab, for response bodies, real
+  transfer sizes and full timing; the shallow collector stands down for any tab
+  it has attached.
+- Filter box with `status:`, `method:`, `domain:`, `mime:`, `type:`, `scheme:`
+  and `-negation`, combined with AND.
+- Detail view: General, Request, Response, Body and Timing. Copy as URL or
+  cURL, export the whole log as JSON.

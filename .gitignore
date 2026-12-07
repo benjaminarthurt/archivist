@@ -1,0 +1,16 @@
+# Nothing here is built or installed — the extension is loaded unpacked
+# straight from this folder — so this is mostly editor and OS litter.
+
+node_modules/
+*.log
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+.vscode/
+.idea/
+*.swp
+
+# A packed build, if you ever zip it for the Web Store.
+*.zip

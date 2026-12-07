@@ -1,0 +1,318 @@
+// The archiver's main path, end to end: a finished request goes in, a file
+// comes out of chrome.downloads with the right name and a row in the history.
+//
+// The unit tests cover whether a rule *should* match; this covers whether the
+// code that acts on that answer actually runs.
+
+import assert from 'node:assert/strict';
+
+const store = {};
+const downloads = [];
+const offscreen = [];
+let probeReply = null;
+
+function event() {
+  return { addListener() {}, removeListener() {} };
+}
+
+function area() {
+  return {
+    get: async (keys) => {
+      const list = keys === null || keys === undefined ? Object.keys(store) : [].concat(keys);
+      const out = {};
+      for (const key of list) if (key in store) out[key] = store[key];
+      return out;
+    },
+    set: async (obj) => void Object.assign(store, obj),
+    remove: async (key) => void delete store[key],
+  };
+}
+
+globalThis.chrome = {
+  runtime: {
+    onConnect: event(),
+    sendMessage: async (msg) => {
+      offscreen.push(msg);
+      if (msg.type === 'release') return { ok: true };
+      return probeReply;
+    },
+  },
+  storage: { local: area(), session: area(), onChanged: event() },
+  tabs: { onRemoved: event() },
+  downloads: {
+    onChanged: event(),
+    download: async (options) => {
+      downloads.push(options);
+      return 400 + downloads.length;
+    },
+  },
+  offscreen: { hasDocument: async () => true, createDocument: async () => {} },
+};
+
+const { archiveState, consider, considerStart, initArchive, resetSeen } = await import(
+  '../src/archive.js',
+);
+const { readHistory } = await import('../src/history.js');
+const { newRule } = await import('../src/rules.js');
+
+const settle = () => new Promise((r) => setTimeout(r, 30));
+
+async function configure(rule, settings = {}) {
+  store.archiveRules = [newRule(rule)];
+  store.archiveSettings = {
+    enabled: true,
+    scope: 'all',
+    tabId: null,
+    folder: 'archivist',
+    // Manifest writing has its own suite; keep this one to the archiver.
+    manifest: false,
+    ...settings,
+  };
+  initArchive();
+  await settle();
+}
+
+const entry = (patch = {}) => ({
+  key: 'k1',
+  tabId: 7,
+  url: 'https://birds.test/photos/finch.jpg',
+  kind: 'img',
+  mimeType: 'image/jpeg',
+  method: 'GET',
+  status: 200,
+  state: 'done',
+  size: 240_000,
+  ...patch,
+});
+
+let passed = 0;
+const fails = [];
+async function check(name, fn) {
+  downloads.length = 0;
+  offscreen.length = 0;
+  delete store.archiveHistory;
+  // The archiver remembers every URL it has handled, which is the point of it;
+  // each test needs that memory empty.
+  resetSeen();
+  try {
+    await fn();
+    passed += 1;
+  } catch (error) {
+    fails.push(`${name}: ${error.message}`);
+  }
+}
+
+// ---------------------------------------------------------------- the tests
+
+await check('a matching image is fetched, measured and saved', async () => {
+  probeReply = {
+    ok: true,
+    bytes: 214_880,
+    mime: 'image/jpeg',
+    width: 1600,
+    height: 1200,
+    thumb: 'data:image/jpeg;base64,AAAA',
+    blobUrl: 'blob:fake/1',
+  };
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(entry());
+  await settle();
+
+  assert.equal(downloads.length, 1, `expected one download, got ${downloads.length}`);
+  assert.equal(downloads[0].filename, 'archivist/birds.test/images/photos/finch.jpg');
+  assert.equal(downloads[0].url, 'blob:fake/1');
+  assert.equal(downloads[0].conflictAction, 'uniquify');
+
+  const [record] = await readHistory();
+  assert.equal(record.url, entry().url);
+  assert.equal(record.host, 'birds.test');
+  assert.equal(record.path, 'archivist/birds.test/images/photos/finch.jpg');
+  assert.equal(record.width, 1600);
+  assert.equal(record.thumb, 'data:image/jpeg;base64,AAAA');
+  assert.equal(record.state, 'saving');
+
+  assert.equal(archiveState().totals.saved, 1);
+});
+
+await check('an image under the floor is measured, then dropped', async () => {
+  probeReply = { ok: true, bytes: 820, mime: 'image/png', width: 24, height: 24, blobUrl: 'blob:fake/2' };
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(entry({ url: 'https://birds.test/icons/pin.png', mimeType: 'image/png' }));
+  await settle();
+
+  assert.equal(downloads.length, 0, 'a 24px icon must not be saved');
+  assert.deepEqual(await readHistory(), []);
+  // The blob it fetched has to be let go of, or the offscreen page grows.
+  assert.ok(offscreen.some((m) => m.type === 'release'), 'the rejected blob was never released');
+});
+
+await check('a refusal with no deep capture is recorded, not saved', async () => {
+  probeReply = { ok: false, error: 'HTTP 403' };
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(entry());
+  await settle();
+
+  assert.equal(downloads.length, 0);
+  assert.deepEqual(await readHistory(), []);
+  const last = archiveState().log.at(-1);
+  assert.equal(last.action, 'failed');
+  assert.match(last.detail, /403/);
+  assert.match(last.detail, /Deep capture/);
+  assert.equal(last.url, entry().url);
+});
+
+await check('a request the rules do not want costs nothing', async () => {
+  probeReply = { ok: true, bytes: 1, mime: 'text/css', blobUrl: 'blob:fake/3' };
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(entry({ url: 'https://birds.test/site.css', kind: 'css', mimeType: 'text/css' }));
+  await settle();
+
+  assert.equal(offscreen.length, 0, 'a CSS file should never reach the network');
+  assert.equal(downloads.length, 0);
+});
+
+await check('the same URL is not archived twice', async () => {
+  probeReply = { ok: true, bytes: 214_880, mime: 'image/jpeg', width: 1600, height: 1200, blobUrl: 'blob:fake/4' };
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(entry());
+  await settle();
+  await consider(entry());
+  await settle();
+
+  assert.equal(downloads.length, 1, `expected one download, got ${downloads.length}`);
+});
+
+await check('a tab-scoped archive ignores other tabs', async () => {
+  probeReply = { ok: true, bytes: 214_880, mime: 'image/jpeg', width: 1600, height: 1200, blobUrl: 'blob:fake/5' };
+  await configure(
+    { name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' },
+    { scope: 'tab', tabId: 7 },
+  );
+  await consider(entry({ tabId: 9 }));
+  await settle();
+  assert.equal(downloads.length, 0, 'a request from another tab was archived');
+
+  await consider(entry({ tabId: 7 }));
+  await settle();
+  assert.equal(downloads.length, 1);
+});
+
+// ---- streamed media, saved when it starts ---------------------------------
+
+// A <video> keeps its request open until playback reaches the end, so this is
+// all the archiver gets to work with until then.
+const started = (patch = {}) => ({
+  key: 'v1',
+  tabId: 7,
+  url: 'https://birds.test/video/feeder-cam.mp4',
+  kind: 'media',
+  mimeType: 'video/mp4',
+  method: 'GET',
+  status: 206,
+  state: 'loading',
+  // The first range the player asked for: a few seconds of an hour-long file.
+  size: 65_536,
+  totalBytes: 18_442_111,
+  ...patch,
+});
+
+const videoReply = {
+  ok: true,
+  bytes: 18_442_111,
+  mime: 'video/mp4',
+  width: 1280,
+  height: 720,
+  duration: 124.8,
+  blobUrl: 'blob:fake/v',
+};
+
+await check('with the option off, a video that starts is left alone', async () => {
+  probeReply = videoReply;
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video' });
+  await considerStart(started());
+  await settle();
+  assert.equal(offscreen.length, 0, 'nothing should have been fetched');
+  assert.equal(downloads.length, 0);
+});
+
+await check('with the option on, it is fetched and saved before playback ends', async () => {
+  probeReply = videoReply;
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video' }, { eagerMedia: true });
+  await considerStart(started());
+  await settle();
+
+  assert.equal(downloads.length, 1, `expected one download, got ${downloads.length}`);
+  assert.equal(downloads[0].filename, 'archivist/birds.test/video/feeder-cam.mp4');
+  const [record] = await readHistory();
+  assert.equal(record.duration, 124.8);
+  assert.equal(record.bytes, 18_442_111);
+});
+
+await check('the eager fetch asks the network, not the half-filled cache', async () => {
+  probeReply = videoReply;
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video' }, { eagerMedia: true });
+  await considerStart(started());
+  await settle();
+
+  const probe = offscreen.find((m) => m.type === 'probe');
+  assert.equal(probe.preferCache, false);
+});
+
+await check('a size rule is judged on the whole file, not the first range', async () => {
+  probeReply = videoReply;
+  // 1 MB floor: the 64 kB first chunk would fail it, the 17.6 MB file passes.
+  await configure(
+    { name: 'Video', kinds: ['media'], mimeContains: 'video', minBytes: 1_048_576 },
+    { eagerMedia: true },
+  );
+  await considerStart(started());
+  await settle();
+  assert.equal(downloads.length, 1, 'the video was rejected by its first chunk');
+});
+
+await check('with no stated total, the real bytes still decide', async () => {
+  probeReply = videoReply;
+  await configure(
+    { name: 'Video', kinds: ['media'], mimeContains: 'video', minBytes: 1_048_576 },
+    { eagerMedia: true },
+  );
+  // bytes 0-65535/* — a server that will not say how long the file is.
+  await considerStart(started({ totalBytes: undefined }));
+  await settle();
+  assert.equal(downloads.length, 1, 'an unknown total must not reject it outright');
+});
+
+await check('a video under the floor is still rejected once measured', async () => {
+  probeReply = { ...videoReply, bytes: 4000, duration: 1.2 };
+  await configure(
+    { name: 'Video', kinds: ['media'], mimeContains: 'video', minBytes: 1_048_576 },
+    { eagerMedia: true },
+  );
+  await considerStart(started({ totalBytes: undefined }));
+  await settle();
+  assert.equal(downloads.length, 0, 'eager mode must not bypass the rule');
+  assert.ok(offscreen.some((m) => m.type === 'release'));
+});
+
+await check('finishing the video later does not save it twice', async () => {
+  probeReply = videoReply;
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video' }, { eagerMedia: true });
+  await considerStart(started());
+  await settle();
+  // Playback reaches the end and the page's own request finally completes.
+  await consider(started({ state: 'done', status: 206, size: 18_442_111 }));
+  await settle();
+  assert.equal(downloads.length, 1, `expected one download, got ${downloads.length}`);
+});
+
+await check('a still-loading image is not treated as streamed media', async () => {
+  probeReply = { ok: true, bytes: 100, mime: 'image/jpeg', width: 10, height: 10, blobUrl: 'blob:x' };
+  await configure({ name: 'Everything', kinds: [] }, { eagerMedia: true });
+  await considerStart(started({ mimeType: 'image/jpeg', kind: 'img', status: 200 }));
+  await settle();
+  assert.equal(offscreen.length, 0, 'only media should be acted on early');
+});
+
+console.log(`${passed} passed, ${fails.length} failed`);
+for (const line of fails) console.log('  FAIL ' + line);
+process.exit(fails.length ? 1 : 0);

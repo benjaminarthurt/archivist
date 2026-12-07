@@ -1,0 +1,5 @@
+# Everything here is written with LF, so keep it that way on checkout too —
+# otherwise Windows checks the files out as CRLF and every line looks changed.
+* text=auto eol=lf
+
+*.png binary
