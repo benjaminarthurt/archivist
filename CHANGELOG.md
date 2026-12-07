@@ -4,6 +4,40 @@ Versions here are the `version` field in `manifest.json`, which is what Chrome
 shows on the extension's card. Bump it with any change you will reload for —
 the number on the card is the quickest way to tell whether the reload took.
 
+## 0.4.0
+
+**Renamed to Archivist**, and the panel turned around to match. Archiving
+started as a feature of a network inspector and became the point of the thing,
+so the layout now says so.
+
+### The panel is the archive
+
+- The archive view is no longer an overlay behind an **Arch** button. It is the
+  page, and it opens on **Saved** — the gallery of what you have — with
+  **Rules** alongside.
+- The network rail moved into a drawer at the foot. The strip across the bottom
+  says how many requests the tab has made, how many pass the current filter,
+  and shows a dot when deep capture is on; clicking it opens the rail below the
+  archive page. `Esc` closes the request detail, then the drawer.
+- The rail is deliberately one click away rather than buried. It is where you
+  find out *why* something was not saved — what type it arrived as, what MIME
+  the server claimed, whether it came from the cache — which is how every
+  archiving bug so far has been diagnosed. **Open the rail** at the foot of
+  Rules goes straight there.
+- **Reset seen** moved from the old archive toolbar to the bottom of Rules,
+  beside it.
+- The toolbar lost its **Arch** button: archiving is switched on in the page
+  itself, which is always in front of you now. **Rec**, **Clear**, **Follow**,
+  **Deep** and **Export** went into the drawer with the rail they belong to.
+
+### Fixes
+
+- The panel kept its own copy of the archive settings and only redrew the
+  toolbar button when the worker changed them, so the on/off switch inside the
+  view could disagree with what was stored. It now follows the stored value —
+  and redraws only when the enabled flag actually changes, so the echo of its
+  own write cannot throw away a half-typed rule name.
+
 ## 0.3.1
 
 Higher ceilings on an HLS join: **20,000 segments** (about 22 hours of a

@@ -34,8 +34,11 @@ let totals = { saved: 0, skipped: 0, failed: 0, bytes: 0 };
 let activity = [];
 let saveTimer = null;
 
-/** 'rules' or 'saved' */
-let view = 'rules';
+/**
+ * 'rules' or 'saved'. Saved first: the panel's job is to show what it kept,
+ * and the rules are what you go and change when it kept the wrong thing.
+ */
+let view = 'saved';
 let saved = [];
 let savedLoaded = false;
 let savedQuery = '';
@@ -65,6 +68,22 @@ export function archiveEnabled() {
   return Boolean(settings.enabled);
 }
 
+/**
+ * The worker can switch archiving off on its own -- when the tab it was bound
+ * to goes away, for instance -- so the panel follows the stored setting rather
+ * than trusting its own last click.
+ *
+ * Only a change to that flag redraws. Every other field arrives here as the
+ * echo of a write this panel just made, and redrawing on those would throw
+ * away a half-typed rule name.
+ */
+export function applyStoredSettings(next) {
+  if (!next) return;
+  const was = Boolean(settings.enabled);
+  settings = { ...DEFAULT_SETTINGS, ...next };
+  if (Boolean(settings.enabled) !== was) render();
+}
+
 export function applyArchiveState(state) {
   if (state.totals) totals = state.totals;
   if (Array.isArray(state.log)) activity = state.log;
@@ -92,7 +111,14 @@ function render() {
     return;
   }
 
-  root.append(destinationRow(), manifestRow(), eagerRow(), rulesSection(), activitySection());
+  root.append(
+    destinationRow(),
+    manifestRow(),
+    eagerRow(),
+    rulesSection(),
+    activitySection(),
+    maintenanceRow(),
+  );
   renderActivity();
 }
 
@@ -378,6 +404,28 @@ function kindChips(rule, refresh) {
 }
 
 // ------------------------------------------------------------------ activity
+
+/**
+ * The two things you reach for when something did not get archived: try those
+ * URLs again, and look at what the page actually requested.
+ */
+function maintenanceRow() {
+  const row = el('div', 'arch-maint');
+
+  const again = el('button', 'icon-btn', 'Reset seen');
+  again.type = 'button';
+  again.title = 'Archive these URLs again if they are seen once more';
+  again.addEventListener('click', () => deps.onResetSeen());
+  row.append(again);
+
+  const rail = el('button', 'icon-btn', 'Open the rail');
+  rail.type = 'button';
+  rail.title = 'Every connection this tab made, which is where to look when nothing was saved';
+  rail.addEventListener('click', () => deps.onShowRail());
+  row.append(rail);
+
+  return row;
+}
 
 function activitySection() {
   const section = document.createDocumentFragment();

@@ -1,16 +1,20 @@
-# Network Rail
+# Archivist
 
 [![version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbenjaminarthurt%2Farchivist%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=3b7dd8)](manifest.json)
 [![license](https://img.shields.io/github/license/benjaminarthurt/archivist?color=3b7dd8)](LICENSE)
 
-A DevTools-style network view that lives in Chrome's side panel — a narrow rail
-down the edge of the window, always visible, no inspector required.
+Save what a web page loads, as you browse it, straight to disk. Images over a
+size you choose, audio, video — including HLS streams, which arrive as hundreds
+of fragments and come out as one file. Written to your Downloads folder, sorted
+by host, with a manifest in each folder saying what came from where.
 
-It lists every connection the active tab makes, with filters by resource type,
-and a detail view with headers, payload and timing.
+It lives in Chrome's side panel, so it is beside the page rather than in front
+of it, and it needs no access to the site beyond what your browser already has.
 
-It can also **archive**: save whatever matches your rules straight to disk as
-you browse. See [Archiving](#archiving).
+Underneath is a network rail: every connection the tab makes, with filters and
+a full request detail view. That is where you look when something was **not**
+saved — which type it arrived as, what MIME the server claimed, whether it came
+from the cache. It sits in a drawer at the foot of the panel.
 
 Two capture modes:
 
@@ -19,7 +23,7 @@ Two capture modes:
 - **Deep** (opt-in, one tab at a time) — attaches `chrome.debugger`, so you get
   everything the Network tab gets: response bodies, real transfer sizes, the full
   DNS/connect/TLS timing breakdown, and WebSocket frames. The price is Chrome's
-  "Network Rail is debugging this browser" banner, and DevTools cannot attach to
+  "Archivist is debugging this browser" banner, and DevTools cannot attach to
   that tab while it is on.
 
 ## Install
@@ -27,7 +31,7 @@ Two capture modes:
 1. Open `chrome://extensions`.
 2. Turn on **Developer mode** (top right).
 3. **Load unpacked** → select this folder.
-4. Click the extension's toolbar icon to open the rail.
+4. Click the extension's toolbar icon to open the panel.
 
 Chrome 116 or newer (the side panel API).
 
@@ -35,10 +39,20 @@ Chrome will list "Access the page debugger backend" among the permissions — th
 is the `debugger` permission deep capture needs. Nothing attaches until you press
 **Deep** on a tab.
 
-To move the rail to the left edge: right-click the side panel's toolbar icon →
+To move the panel to the left edge: right-click the side panel's toolbar icon →
 **Show on left**.
 
 ## Using it
+
+The panel is the archive: the **Saved** gallery and the **Rules** that fill it.
+The network rail lives behind the strip at the foot — click it, or **Open the
+rail** at the bottom of Rules, and it opens below the archive page. `Esc` closes
+the request detail, then the drawer.
+
+The strip is also a readout while it is shut: how many requests the tab has
+made, how many survive the current filter, and a dot when deep capture is on.
+
+### The rail
 
 **Filter chips** — click a type to show only that type. Click it again to clear.
 Ctrl/Cmd-click to build a multi-type selection.
@@ -100,9 +114,9 @@ and other extensions' traffic are filtered out.
 
 ## Archiving
 
-Press **Arch** to open the archive view. It has two tabs: **Rules**, which
-decides what gets kept, and **Saved**, which is the list of what you already
-have. Turn archiving on, add a rule or two, and anything the page loads that
+The archive view is the panel. It opens on **Saved** — the gallery of what you
+already have — with **Rules** alongside, which is where you decide what gets
+kept. Turn archiving on, add a rule or two, and anything the page loads that
 matches gets written under your Downloads folder as:
 
 ```
@@ -117,8 +131,8 @@ archiver falls back to the bytes Chrome already handed the page.
 
 ### Worked example: pulling your own content off a site you can no longer edit
 
-1. Open the site in a tab and open the rail.
-2. **Arch** → **+ Images ≥ 200px**, **+ Audio**, **+ Video ≥ 200px**.
+1. Open the site in a tab and open the panel.
+2. **Rules** → **+ Images ≥ 200px**, **+ Audio**, **+ Video ≥ 200px**.
 3. Leave the scope on **This tab only** and switch **Archiving on**.
 4. Browse the site normally — open each gallery, play each clip, scroll to the
    bottom of long pages. For video and audio, tick **Save video and audio when

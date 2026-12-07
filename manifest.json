@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Archivist \u2014 Network Rail",
-  "version": "0.3.1",
+  "name": "Archivist",
+  "version": "0.4.0",
   "description": "A narrow, always-on network panel along the edge of the screen. See every connection a page makes, filtered by type.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -25,7 +25,7 @@
     "default_path": "panel/panel.html"
   },
   "action": {
-    "default_title": "Open Network Rail",
+    "default_title": "Open Archivist",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png"

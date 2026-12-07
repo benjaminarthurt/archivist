@@ -3,80 +3,86 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Network Rail</title>
+    <title>Archivist</title>
     <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
-    <header class="bar">
-      <div class="bar-row">
-        <button id="record" class="icon-btn" title="Pause recording" aria-pressed="true">
-          <span class="rec-dot"></span><span class="rec-label">Rec</span>
-        </button>
-        <button id="clear" class="icon-btn" title="Clear the log">Clear</button>
-        <button id="lock" class="icon-btn" title="Follow the active tab" aria-pressed="false">
-          Follow
-        </button>
-        <span class="spacer"></span>
-        <button
-          id="deep"
-          class="icon-btn"
-          title="Deep capture: attach the debugger for bodies, real sizes and full timing"
-          aria-pressed="false"
-        >
-          Deep
-        </button>
-        <button
-          id="arch"
-          class="icon-btn"
-          title="Archive: save matching responses to disk"
-          aria-pressed="false"
-        >
-          Arch
-        </button>
-        <button id="export" class="icon-btn" title="Copy the whole log as JSON">Export</button>
-      </div>
-
-      <div class="bar-row">
-        <input
-          id="query"
-          type="search"
-          placeholder="Filter  ·  status:404  method:post  domain:  mime:  -minus"
-          spellcheck="false"
-          autocomplete="off"
-        />
-      </div>
-
-      <div class="chips" id="chips" role="group" aria-label="Filter by resource type"></div>
-
-      <div class="summary" id="summary"></div>
-    </header>
-
-    <div id="target" class="target"></div>
-
-    <main id="list" class="list" tabindex="0">
-      <p class="empty" id="empty">No requests yet. Reload the page to capture its load.</p>
+    <!--
+      Archiving is the panel. The network rail that everything is built on lives
+      in a drawer at the foot: it is how you find out why something was not
+      saved, so it stays one click away rather than behind a menu.
+    -->
+    <main id="archive" class="page">
+      <div class="detail-body" id="archive-body"></div>
     </main>
 
-    <section id="detail" class="detail" hidden>
-      <div class="detail-bar">
-        <button id="detail-back" class="icon-btn">&larr; Back</button>
-        <span class="spacer"></span>
-        <button id="copy-url" class="icon-btn" title="Copy the URL">URL</button>
-        <button id="copy-curl" class="icon-btn" title="Copy as a curl command">cURL</button>
-      </div>
-      <nav class="detail-tabs" id="detail-tabs"></nav>
-      <div class="detail-body" id="detail-body"></div>
-    </section>
+    <button
+      id="rail-strip"
+      class="rail-strip"
+      type="button"
+      aria-expanded="false"
+      aria-controls="rail"
+      title="The network rail: every connection this tab makes"
+    >
+      <span class="rail-strip-dot" id="rail-dot" hidden></span>
+      <span class="rail-strip-text" id="rail-strip-text">No requests yet</span>
+      <span class="spacer"></span>
+      <span class="rail-strip-chevron" aria-hidden="true"></span>
+    </button>
 
-    <section id="archive" class="detail" hidden>
-      <div class="detail-bar">
-        <button id="archive-back" class="icon-btn">&larr; Back</button>
-        <span class="spacer"></span>
-        <button id="archive-forget" class="icon-btn" title="Archive these URLs again if seen">
-          Reset seen
-        </button>
+    <section id="rail" class="rail" hidden>
+      <header class="bar">
+        <div class="bar-row">
+          <button id="record" class="icon-btn" title="Pause recording" aria-pressed="true">
+            <span class="rec-dot"></span><span class="rec-label">Rec</span>
+          </button>
+          <button id="clear" class="icon-btn" title="Clear the log">Clear</button>
+          <button id="lock" class="icon-btn" title="Follow the active tab" aria-pressed="false">
+            Follow
+          </button>
+          <span class="spacer"></span>
+          <button
+            id="deep"
+            class="icon-btn"
+            title="Deep capture: attach the debugger for bodies, real sizes and full timing"
+            aria-pressed="false"
+          >
+            Deep
+          </button>
+          <button id="export" class="icon-btn" title="Copy the whole log as JSON">Export</button>
+        </div>
+
+        <div class="bar-row">
+          <input
+            id="query"
+            type="search"
+            placeholder="Filter  ·  status:404  method:post  domain:  mime:  -minus"
+            spellcheck="false"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="chips" id="chips" role="group" aria-label="Filter by resource type"></div>
+
+        <div class="summary" id="summary"></div>
+      </header>
+
+      <div id="target" class="target"></div>
+
+      <div id="list" class="list" tabindex="0">
+        <p class="empty" id="empty">No requests yet. Reload the page to capture its load.</p>
       </div>
-      <div class="detail-body" id="archive-body"></div>
+
+      <section id="detail" class="detail" hidden>
+        <div class="detail-bar">
+          <button id="detail-back" class="icon-btn">&larr; Back</button>
+          <span class="spacer"></span>
+          <button id="copy-url" class="icon-btn" title="Copy the URL">URL</button>
+          <button id="copy-curl" class="icon-btn" title="Copy as a curl command">cURL</button>
+        </div>
+        <nav class="detail-tabs" id="detail-tabs"></nav>
+        <div class="detail-body" id="detail-body"></div>
+      </section>
     </section>
 
     <div id="toast" class="toast" hidden></div>

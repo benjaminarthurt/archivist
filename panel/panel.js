@@ -1,9 +1,9 @@
 import { KINDS } from '../src/kinds.js';
 import {
   applyArchiveState,
+  applyStoredSettings,
   initArchiveView,
   pushArchiveEvent,
-  reload as reloadArchive,
 } from './archive.js';
 
 // ------------------------------------------------------------------ elements
@@ -13,11 +13,11 @@ const el = {
   clear: document.getElementById('clear'),
   lock: document.getElementById('lock'),
   deep: document.getElementById('deep'),
-  arch: document.getElementById('arch'),
-  archive: document.getElementById('archive'),
-  archiveBack: document.getElementById('archive-back'),
   archiveBody: document.getElementById('archive-body'),
-  archiveForget: document.getElementById('archive-forget'),
+  rail: document.getElementById('rail'),
+  railStrip: document.getElementById('rail-strip'),
+  railStripText: document.getElementById('rail-strip-text'),
+  railDot: document.getElementById('rail-dot'),
   export: document.getElementById('export'),
   query: document.getElementById('query'),
   chips: document.getElementById('chips'),
@@ -87,7 +87,6 @@ function onMessage(msg) {
 
   if (msg.type === 'archive') {
     pushArchiveEvent(msg.event, msg.totals);
-    if (msg.event.action === 'saved') flashArch();
     return;
   }
   if (msg.tabId !== tabId) return;
@@ -444,6 +443,7 @@ function refreshChrome() {
   if (total) parts.push(`${bytes(total)} ${deepOn ? 'transferred' : 'declared'}`);
   if (finish && start !== Infinity) parts.push(`${((finish - start) / 1000).toFixed(2)} s span`);
   el.summary.textContent = parts.join('  ·  ');
+  paintStrip(shown, entries.size);
 
   el.empty.hidden = entries.size > 0;
   if (!entries.size && !el.empty.isConnected) el.list.appendChild(el.empty);
@@ -496,41 +496,40 @@ function closeDetail() {
 
 el.detailBack.addEventListener('click', closeDetail);
 
-el.arch.addEventListener('click', async () => {
-  if (!el.archive.hidden) {
-    el.archive.hidden = true;
-    return;
-  }
-  closeDetail();
-  await reloadArchive();
-  el.archive.hidden = false;
-  port?.postMessage({ type: 'archiveState' });
-});
+// ------------------------------------------------------------------ the rail
+//
+// The rail is a drawer. Rows are still built while it is closed -- that costs
+// little and means opening it shows the whole load, not just what arrived
+// after the click.
 
-el.archiveBack.addEventListener('click', () => {
-  el.archive.hidden = true;
-});
-
-el.archiveForget.addEventListener('click', () => {
-  port?.postMessage({ type: 'archiveForget' });
-  toast('Will archive those URLs again');
-});
-
-function syncArchUi(enabled) {
-  el.arch.setAttribute('aria-pressed', String(Boolean(enabled)));
+function railOpen() {
+  return !el.rail.hidden;
 }
 
-let archFlashTimer = null;
-function flashArch() {
-  el.arch.classList.add('is-flash');
-  clearTimeout(archFlashTimer);
-  archFlashTimer = setTimeout(() => el.arch.classList.remove('is-flash'), 400);
+function setRail(open) {
+  el.rail.hidden = !open;
+  el.railStrip.setAttribute('aria-expanded', String(open));
+  if (!open) closeDetail();
+  else el.list.scrollTop = el.list.scrollHeight;
+}
+
+el.railStrip.addEventListener('click', () => setRail(!railOpen()));
+
+/** The one line of the rail that shows while it is shut. */
+function paintStrip(shown, total) {
+  const parts = [];
+  if (!total) parts.push('No requests yet');
+  else if (shown === total) parts.push(`${total} request${total === 1 ? '' : 's'}`);
+  else parts.push(`${shown} of ${total} requests`);
+  if (deepOn) parts.push('deep');
+  el.railStripText.textContent = parts.join('  ·  ');
+  el.railDot.hidden = !deepOn;
 }
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (!el.detail.hidden) closeDetail();
-  else if (!el.archive.hidden) el.archive.hidden = true;
+  else if (railOpen()) setRail(false);
 });
 
 function renderDetail() {
@@ -929,15 +928,20 @@ initArchiveView({
   body: el.archiveBody,
   getTabId: () => tabId,
   getTabLabel: () => el.target.textContent.replace(/^[^\w]*/, '').split(' — ')[0] || 'this tab',
-  onEnabledChange: syncArchUi,
+  onEnabledChange: () => {},
+  onResetSeen: () => {
+    port?.postMessage({ type: 'archiveForget' });
+    toast('Will archive those URLs again');
+  },
+  onShowRail: () => setRail(true),
   toast,
-}).then((archiveSettings) => syncArchUi(archiveSettings.enabled));
+});
 
 // The worker may flip archiving off on its own (for example when its tab goes
 // away), so follow the stored setting rather than trusting the last click.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.archiveSettings) {
-    syncArchUi(changes.archiveSettings.newValue?.enabled);
+    applyStoredSettings(changes.archiveSettings.newValue);
   }
 });
 
