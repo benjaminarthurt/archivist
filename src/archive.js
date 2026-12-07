@@ -9,6 +9,7 @@
 
 import { broadcast } from './store.js';
 import { base64Bytes, getRawBody, isDeep } from './deep.js';
+import { isPlaylist } from './hls.js';
 import { noteSaved, noteState } from './history.js';
 import { isStreamedMedia } from './media.js';
 import {
@@ -37,6 +38,16 @@ let ready = null;
 /** URLs already archived this session, so revisiting a page is cheap. */
 const seen = new Set();
 
+/**
+ * Directories an HLS job has taken responsibility for.
+ *
+ * A playlist is archived as one file, built from every segment it names. Those
+ * segments also arrive as requests of their own, and saving each one would
+ * litter the folder with hundreds of unplayable fragments.
+ */
+const claimed = new Set();
+const announcedClaims = new Set();
+
 const queue = [];
 let running = 0;
 
@@ -64,6 +75,7 @@ export function initArchive() {
     }
   });
   chrome.downloads.onChanged.addListener(onDownloadChanged);
+  chrome.runtime.onMessage.addListener(onOffscreenReport);
   restoreSeen();
 }
 
@@ -99,6 +111,11 @@ export async function consider(entry) {
     return;
   }
   if (seen.has(entry.url)) return;
+  if (isPlaylist(entry)) {
+    considerPlaylist(entry);
+    return;
+  }
+  if (noteClaimed(entry)) return;
 
   for (const rule of rules) {
     if (rejectOnMetadata(rule, entry) !== null) continue;
@@ -107,6 +124,64 @@ export async function consider(entry) {
     enqueue(entry, rule);
     return; // first matching rule wins, so files land in one place
   }
+}
+
+/**
+ * An HLS playlist, archived as the video it indexes.
+ *
+ * The .m3u8 itself is a few hundred bytes of text, and its MIME says
+ * `application/vnd.apple.mpegurl` -- nothing a rule about video would match.
+ * What it stands for is video, so that is what the rules are shown.
+ */
+async function considerPlaylist(entry) {
+  const view = {
+    ...entry,
+    kind: 'media',
+    mimeType: 'video/mp2t',
+    // The index's own length says nothing about the video's.
+    size: undefined,
+    transferSize: undefined,
+  };
+  for (const rule of rules) {
+    if (rejectOnMetadata(rule, view) !== null) continue;
+    seen.add(entry.url);
+    trimSeen();
+    // Claim before the work starts: the page is already pulling segments, and
+    // every one of those is a request this archiver would otherwise consider.
+    claimSegmentsOf(entry.url);
+    enqueue(entry, rule, false, 'hls');
+    return;
+  }
+}
+
+function claimSegmentsOf(playlistUrl) {
+  try {
+    const parsed = new URL(playlistUrl);
+    parsed.search = '';
+    parsed.hash = '';
+    const cut = parsed.href.lastIndexOf('/');
+    if (cut > 0) claimed.add(parsed.href.slice(0, cut + 1));
+  } catch {
+    // An unparseable URL claims nothing, which only costs a wasted fetch.
+  }
+}
+
+/**
+ * Is this request a piece of a stream already being archived whole? Said once
+ * per stream in the log, because silence is what made the blob case so hard to
+ * work out -- but not once per segment, which would bury everything else.
+ */
+function noteClaimed(entry) {
+  const url = String(entry.url || '');
+  for (const prefix of claimed) {
+    if (!url.startsWith(prefix)) continue;
+    if (!announcedClaims.has(prefix)) {
+      announcedClaims.add(prefix);
+      announce('skipped', url, 'part of a stream being saved whole from its playlist', 'hls');
+    }
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -167,8 +242,8 @@ export async function considerStart(entry) {
   }
 }
 
-function enqueue(entry, rule, eager = false) {
-  queue.push({ entry, rule, eager });
+function enqueue(entry, rule, eager = false, mode = 'file') {
+  queue.push({ entry, rule, eager, mode });
   pump();
 }
 
@@ -185,14 +260,21 @@ function pump() {
 
 // ------------------------------------------------------------------ the work
 
-async function run({ entry, rule, eager }) {
+async function run({ entry, rule, eager, mode }) {
   const want = {
     wantDimensions: rule.minPixels > 0,
     wantDuration: rule.minSeconds > 0,
     // The Saved list shows a thumbnail of the bytes that were written, so ask
     // for one whenever the response looks like something with a picture in it.
-    wantThumb: looksVisual(entry),
+    // A playlist's own MIME looks like text; what it indexes does not.
+    wantThumb: mode === 'hls' ? true : looksVisual(entry),
   };
+
+  if (mode === 'hls') {
+    await runPlaylist(entry, rule, want);
+    return;
+  }
+
   let via = 'fetch';
   let result = await askOffscreen({
     type: 'probe',
@@ -272,6 +354,78 @@ async function run({ entry, rule, eager }) {
   }
 }
 
+/**
+ * One playlist in, one video file out.
+ *
+ * There is no deep-capture fallback here: what the debugger holds for this
+ * request is the playlist text, not the segments, so a refusal is final.
+ */
+async function runPlaylist(entry, rule, want) {
+  announce('working', entry.url, 'reading the playlist', rule.name);
+  const result = await askOffscreen({ type: 'hls', url: entry.url, ...want });
+  if (!result?.ok) {
+    seen.delete(entry.url);
+    record('failed', entry, rule, result?.error || 'could not build the video', undefined, 'hls');
+    return;
+  }
+
+  const probe = {
+    bytes: result.bytes,
+    width: result.width,
+    height: result.height,
+    duration: result.duration,
+  };
+  const reason = needsProbe(rule) || rule.minBytes > 0 ? rejectOnMedia(rule, probe) : null;
+  if (reason) {
+    seen.delete(entry.url);
+    await releaseBlob(result.blobUrl);
+    record('skipped', entry, rule, reason, probe, 'hls');
+    return;
+  }
+
+  const filename = filenameFor(entry.url, {
+    base: settings.folder,
+    folder: rule.folder,
+    mime: result.mime,
+    // The request is named .m3u8; the bytes are the joined video.
+    extension: result.ext,
+  });
+  try {
+    const id = await chrome.downloads.download({
+      url: result.blobUrl,
+      filename,
+      conflictAction: 'uniquify',
+      saveAs: false,
+    });
+    holdUntilSettled(id, result.blobUrl);
+    totals.saved += 1;
+    totals.bytes += probe.bytes;
+    const note = result.live
+      ? `${filename} · ${result.segments} segments · still being written`
+      : `${filename} · ${result.segments} segments`;
+    record('saved', entry, rule, note, probe, 'hls');
+    noteSaved({
+      id,
+      at: Date.now(),
+      url: entry.url,
+      host: hostOf(entry.url),
+      path: filename,
+      rule: rule.name,
+      mime: result.mime,
+      via: 'hls',
+      bytes: probe.bytes,
+      width: probe.width,
+      height: probe.height,
+      duration: probe.duration,
+      thumb: result.thumb,
+    });
+    if (settings.manifest !== false) scheduleManifest(hostOf(entry.url));
+  } catch (error) {
+    await releaseBlob(result.blobUrl);
+    record('failed', entry, rule, String(error?.message || error), probe, 'hls');
+  }
+}
+
 /** Second chance: the bytes Chrome already handed the page. */
 async function fromDeepCapture(entry, want) {
   if (!isDeep(entry.tabId) || !entry.cdpId) return null;
@@ -316,6 +470,16 @@ function salvageNote(entry, refusal, salvaged) {
   return refusal;
 }
 
+/**
+ * Progress from the offscreen document, at quarters of a long join, so a video
+ * of a thousand segments does not look like a hang.
+ */
+function onOffscreenReport(msg) {
+  if (msg?.type !== 'hlsProgress') return undefined;
+  announce('working', msg.url, `${msg.done} of ${msg.total} segments`, 'hls');
+  return undefined;
+}
+
 // ------------------------------------------------------------------ downloads
 
 /**
@@ -337,9 +501,10 @@ function onDownloadChanged(delta) {
 // ------------------------------------------------------------------ log
 
 /** A one-line event that is not about a single request. */
-function announce(action, subject, detail) {
+function announce(action, subject, detail, label = 'manifest') {
   if (action === 'failed') totals.failed += 1;
-  const event = { at: Date.now(), action, url: subject, rule: 'manifest', detail };
+  if (action === 'skipped') totals.skipped += 1;
+  const event = { at: Date.now(), action, url: subject, rule: label, detail };
   log.push(event);
   if (log.length > MAX_LOG) log.splice(0, log.length - MAX_LOG);
   broadcast({ type: 'archive', event, totals: { ...totals } });
@@ -385,7 +550,14 @@ export function persistSeen() {
     .catch(() => {});
 }
 
+/**
+ * Forget what this session has handled: the URLs archived, and the streams
+ * whose segments are covered by a playlist job. Used when the rules change
+ * enough that past decisions should not stand, and by the tests between cases.
+ */
 export function resetSeen() {
   seen.clear();
+  claimed.clear();
+  announcedClaims.clear();
   chrome.storage.session.remove('archivedUrls').catch(() => {});
 }

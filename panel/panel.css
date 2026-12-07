@@ -723,6 +723,10 @@ pre.blob {
   color: var(--bad);
 }
 
+.arch-event.is-working .arch-event-mark {
+  color: var(--accent);
+}
+
 .arch-event-body {
   min-width: 0;
   display: flex;

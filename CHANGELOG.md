@@ -4,6 +4,43 @@ Versions here are the `version` field in `manifest.json`, which is what Chrome
 shows on the extension's card. Bump it with any change you will reload for —
 the number on the card is the quickest way to tell whether the reload took.
 
+## 0.3.0
+
+### HLS video, archived as one file
+
+A site serving video over HLS gave the archiver nothing to save: the `.m3u8`
+playlist is text, and the segments carrying the picture are four-second pieces
+that no player opens. Both were being handled as if they were files.
+
+A playlist is now the unit of work. Matching one means fetching it, following a
+master to its highest-resolution variant, fetching every segment and writing
+them as a single file — `.ts` for MPEG-TS, `.mp4` for fMP4 with its init
+segment in front. AES-128 segments are decrypted on the way through.
+
+- A playlist is matched as the video it stands for, so a *Video* rule catches
+  it despite `application/vnd.apple.mpegurl` naming neither.
+- The output is named for what was written: `9566.m3u8` becomes `9566.mp4`.
+- Segments the page pulls for itself are skipped, said once per stream rather
+  than once per segment.
+- Progress is logged at quarters, so a long join does not look like a hang.
+- Refused rather than botched: `SAMPLE-AES`, a playlist with a missing segment,
+  and anything past 4000 segments or 512 MB.
+
+### Fixes
+
+- The decryption key was fetched once per segment instead of once per playlist.
+  Six segment workers run at once and all of them missed the cache before the
+  first fetch returned; what is cached is now the promise, not the key. Found
+  by the new join suite, not by reading the code.
+
+### Tests and tooling
+
+Two suites join the five: `hls.test.mjs` for the playlist parser, and
+`join.test.mjs`, which drives the offscreen document's HLS handler against a
+faked network — segment ordering under concurrency, the init segment, real
+AES-128 round trips, and the refusals. A corrupt video file is a worse outcome
+than a refusal, so that is the part worth testing hardest.
+
 ## 0.2.1
 
 Nothing was saved on a site that delivers its images as blob URLs. Three

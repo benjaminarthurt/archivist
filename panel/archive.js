@@ -420,6 +420,7 @@ function mark(action) {
   if (action === 'saved') return '↓';
   if (action === 'failed') return '!';
   if (action === 'manifest') return '≡';
+  if (action === 'working') return '…';
   return '–';
 }
 

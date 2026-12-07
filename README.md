@@ -285,6 +285,49 @@ Two consequences worth knowing:
   session" check cannot recognise one. Deduplication relies on the real
   request's URL, which is why the archiver prefers it.
 
+### HLS: video served as a playlist
+
+Adaptive streaming does not send a video file. It sends an `.m3u8` playlist —
+a text index — and the picture arrives as a few hundred separate segment
+requests. Neither is archivable on its own: the playlist is a few hundred bytes
+of text, and a segment is four seconds of video that no player will open.
+
+So a playlist is treated as the unit of work. When one matches a rule, the
+archiver fetches it, follows a master playlist to its **highest-resolution
+variant**, fetches every segment that variant names, and writes them as one
+file:
+
+- **MPEG-TS** segments join into a `.ts`.
+- **fMP4** segments join into an `.mp4`, with the `#EXT-X-MAP` init segment in
+  front — which is exactly what the browser's own streaming buffer is fed, so a
+  plain concatenation plays.
+- **AES-128** encrypted segments are decrypted on the way through, with the key
+  fetched once however many segments use it.
+
+The file is named for what was written, not for what was requested:
+`9566.m3u8` becomes `9566.mp4`.
+
+While the join runs, the Activity log reports progress at quarters, and the
+segments the page pulls for itself are skipped — saving those as well would
+litter the folder with hundreds of unplayable fragments. That skip is logged
+once per stream.
+
+**What it will not do:**
+
+- **`SAMPLE-AES` is refused.** It encrypts inside the elementary stream, so
+  joining the parts would produce a file nothing can play. A refusal with a
+  reason beats a corrupt archive.
+- **A missing segment fails the whole job.** One absent segment is a hole in
+  the middle of the video; the archiver says which one rather than writing a
+  file that silently skips a few seconds.
+- **A live stream gives you only its current window.** What is listed is what
+  can be had, and the saved file is marked *still being written*.
+- **Ceilings apply:** 4000 segments, 512 MB. Past either, the job stops and
+  says so rather than exhausting memory.
+- **Seeking may want a remux.** A joined `.ts` plays, but players differ on
+  seeking within one. `ffmpeg -i saved.ts -c copy saved.mp4` fixes it without
+  re-encoding.
+
 ### Rule fields
 
 | Field | Effect |
@@ -336,6 +379,7 @@ src/shallow.js           webRequest collector (default)
 src/deep.js              chrome.debugger collector (opt-in, per tab)
 src/kinds.js             resourceType → filter bucket, for both protocols
 src/media.js             Content-Range totals, and what counts as streamed
+src/hls.js               .m3u8 parsing: variants, segments, keys, containers
 src/archive.js           rule matching, queueing, dedupe, the download call
 src/rules.js             rule shape, presets, two-phase matching
 src/naming.js            URL → a safe path under Downloads
@@ -354,6 +398,8 @@ test/parse.mjs           every shipped file parses as a module
 test/boot.test.mjs       the service worker survives being loaded
 test/archive.test.mjs    a request in, a file out of chrome.downloads
 test/rules.test.mjs      rule matching, filenames, history, manifest contents
+test/hls.test.mjs        the playlist parser, on text alone
+test/join.test.mjs       the HLS join: ordering, decryption, the refusals
 test/manifest.test.mjs   when the automatic manifest writer fires
 ```
 

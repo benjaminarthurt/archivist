@@ -39,6 +39,7 @@ function area() {
 globalThis.chrome = {
   runtime: {
     onConnect: event('runtime.onConnect'),
+    onMessage: event('runtime.onMessage'),
     sendMessage: async () => ({ ok: true }),
   },
   storage: { local: area(), session: area(), onChanged: event('storage.onChanged') },
@@ -104,6 +105,10 @@ check('both collectors are installed', () => {
 
 check('the archiver is listening for what it needs', () => {
   assert.ok(registered.includes('downloads.onChanged'), 'download states would never be recorded');
+  assert.ok(
+    registered.includes('runtime.onMessage'),
+    'progress from the offscreen document would never arrive',
+  );
   assert.ok(registered.includes('storage.onChanged'), 'rule edits would never be picked up');
 });
 

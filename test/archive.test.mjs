@@ -10,6 +10,7 @@ const store = {};
 const downloads = [];
 const offscreen = [];
 let probeReply = null;
+let hlsReply = null;
 
 function event() {
   return { addListener() {}, removeListener() {} };
@@ -31,9 +32,11 @@ function area() {
 globalThis.chrome = {
   runtime: {
     onConnect: event(),
+    onMessage: event(),
     sendMessage: async (msg) => {
       offscreen.push(msg);
       if (msg.type === 'release') return { ok: true };
+      if (msg.type === 'hls') return hlsReply;
       return probeReply;
     },
   },
@@ -404,6 +407,189 @@ await check('a cached response is not mistaken for an empty one', async () => {
   await consider(xhrRow());
   await settle();
   assert.equal(downloads.length, 1, 'a cached file was rejected as too small');
+});
+
+// ---- HLS ------------------------------------------------------------------
+//
+// A playlist is a few hundred bytes of text naming the segments that carry the
+// picture. It is archived as the video it stands for, in one file.
+
+const PLAYLIST = 'https://cdn3.example.com/new/4601/9566/9566.m3u8';
+
+const playlistRow = (patch = {}) => ({
+  key: 'm1',
+  tabId: 7,
+  url: PLAYLIST,
+  kind: 'fetch',
+  mimeType: 'application/vnd.apple.mpegurl',
+  method: 'GET',
+  status: 200,
+  state: 'done',
+  transferSize: 0,
+  ...patch,
+});
+
+const joined = {
+  ok: true,
+  bytes: 48_221_904,
+  mime: 'video/mp4',
+  ext: 'mp4',
+  segments: 312,
+  live: false,
+  duration: 1248.5,
+  width: 1280,
+  height: 720,
+  thumb: 'data:image/jpeg;base64,AAAA',
+  blobUrl: 'blob:fake/hls',
+};
+
+await check('a playlist is archived as one video file', async () => {
+  hlsReply = joined;
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video', minPixels: 200, folder: 'video' });
+  await consider(playlistRow());
+  await settle();
+
+  assert.equal(downloads.length, 1, `expected one download, got ${downloads.length}`);
+  // Named for what was written, not for the .m3u8 that was requested.
+  assert.equal(downloads[0].filename, 'archivist/cdn3.example.com/video/new/4601/9566/9566.mp4');
+  assert.equal(downloads[0].url, 'blob:fake/hls');
+
+  const [record] = await readHistory();
+  assert.equal(record.via, 'hls');
+  assert.equal(record.duration, 1248.5);
+  assert.equal(record.bytes, 48_221_904);
+  assert.equal(record.width, 1280);
+});
+
+await check('a playlist goes to the join, never the plain probe', async () => {
+  hlsReply = joined;
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video', folder: 'video' });
+  await consider(playlistRow());
+  await settle();
+
+  assert.ok(offscreen.some((m) => m.type === 'hls'), 'the playlist was never joined');
+  assert.ok(!offscreen.some((m) => m.type === 'probe'), 'a playlist must not be fetched as a file');
+});
+
+await check('a video rule matches a playlist despite its text MIME', async () => {
+  // application/vnd.apple.mpegurl contains neither "video" nor an image type;
+  // the rule is shown what the playlist stands for.
+  hlsReply = joined;
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video', folder: 'video' });
+  await consider(playlistRow());
+  await settle();
+  assert.equal(downloads.length, 1);
+});
+
+await check('segments of a claimed stream are not saved one by one', async () => {
+  hlsReply = joined;
+  await configure({ name: 'Everything', kinds: [] });
+  await consider(playlistRow());
+  await settle();
+  const afterPlaylist = downloads.length;
+
+  // The page pulls its own segments while the join runs.
+  for (let i = 0; i < 5; i += 1) {
+    await consider({
+      key: `s${i}`,
+      tabId: 7,
+      url: `https://cdn3.example.com/new/4601/9566/seg-${i}.ts`,
+      kind: 'fetch',
+      mimeType: 'video/mp2t',
+      method: 'GET',
+      status: 200,
+      state: 'done',
+      size: 391_000,
+    });
+  }
+  await settle();
+  assert.equal(downloads.length, afterPlaylist, 'segments were archived separately');
+});
+
+await check('the claim is said once, not once per segment', async () => {
+  hlsReply = joined;
+  await configure({ name: 'Everything', kinds: [] });
+  await consider(playlistRow());
+  await settle();
+  const before = archiveState().log.filter((e) => e.rule === 'hls').length;
+  for (let i = 0; i < 5; i += 1) {
+    await consider({
+      key: `s${i}`,
+      tabId: 7,
+      url: `https://cdn3.example.com/new/4601/9566/seg-${i}.ts`,
+      kind: 'fetch',
+      mimeType: 'video/mp2t',
+      method: 'GET',
+      status: 200,
+      state: 'done',
+      size: 391_000,
+    });
+  }
+  await settle();
+  const added = archiveState().log.filter((e) => e.rule === 'hls').length - before;
+  assert.equal(added, 1, `expected one claim line, got ${added}`);
+});
+
+await check('a segment elsewhere on the host is still its own request', async () => {
+  hlsReply = joined;
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video', folder: 'video' });
+  await consider(playlistRow());
+  await settle();
+  probeReply = { ok: true, bytes: 391_000, mime: 'video/mp4', width: 1280, height: 720, blobUrl: 'blob:fake/other' };
+  // A different stream's directory: nothing has claimed this one.
+  await consider({
+    key: 'o1',
+    tabId: 7,
+    url: 'https://cdn3.example.com/new/4601/OTHER/clip.mp4',
+    kind: 'fetch',
+    mimeType: 'video/mp4',
+    method: 'GET',
+    status: 200,
+    state: 'done',
+    size: 391_000,
+  });
+  await settle();
+  assert.equal(downloads.length, 2, 'an unrelated video was swallowed by the claim');
+});
+
+await check('a failed join is reported, not saved', async () => {
+  hlsReply = { ok: false, error: 'segment 4 of 312: HTTP 403' };
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video', folder: 'video' });
+  await consider(playlistRow());
+  await settle();
+
+  assert.equal(downloads.length, 0);
+  const failure = archiveState().log.filter((e) => e.action === 'failed').at(-1);
+  assert.match(failure.detail, /segment 4 of 312/);
+  assert.equal(failure.via, 'hls');
+});
+
+await check('a joined video under the floor is still rejected', async () => {
+  hlsReply = { ...joined, width: 160, height: 90 };
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video', minPixels: 200, folder: 'video' });
+  await consider(playlistRow());
+  await settle();
+  assert.equal(downloads.length, 0, 'the rule was bypassed');
+  assert.ok(offscreen.some((m) => m.type === 'release'), 'the joined blob was never released');
+});
+
+await check('a playlist no rule wants is left alone', async () => {
+  hlsReply = joined;
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(playlistRow());
+  await settle();
+  assert.equal(offscreen.length, 0, 'nothing should have been fetched');
+  assert.equal(downloads.length, 0);
+});
+
+await check('a live stream is saved, and said to be incomplete', async () => {
+  hlsReply = { ...joined, live: true };
+  await configure({ name: 'Video', kinds: ['media'], mimeContains: 'video', folder: 'video' });
+  await consider(playlistRow());
+  await settle();
+  assert.equal(downloads.length, 1);
+  const saved = archiveState().log.filter((e) => e.action === 'saved').at(-1);
+  assert.match(saved.detail, /still being written/);
 });
 
 console.log(`${passed} passed, ${fails.length} failed`);

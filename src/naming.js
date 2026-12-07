@@ -34,7 +34,7 @@ const MIME_EXT = {
   'font/woff2': 'woff2',
 };
 
-export function filenameFor(url, { base = 'archivist', folder = '', mime = '' } = {}) {
+export function filenameFor(url, { base = 'archivist', folder = '', mime = '', extension = '' } = {}) {
   const parsed = new URL(url);
   const parts = [segment(base) || 'archivist', segment(parsed.hostname) || 'unknown'];
 
@@ -53,7 +53,7 @@ export function filenameFor(url, { base = 'archivist', folder = '', mime = '' } 
   name = segment(name) || 'index';
   const query = meaningfulQuery(parsed.searchParams);
   if (query) name = beforeExtension(name, `~${digest(query)}`);
-  parts.push(withExtension(name, mime));
+  parts.push(withExtension(name, mime, extension));
   return parts.join('/');
 }
 
@@ -122,9 +122,12 @@ function beforeExtension(name, suffix) {
   return `${name.slice(0, dot)}${suffix}${name.slice(dot)}`;
 }
 
-function withExtension(name, mime) {
+function withExtension(name, mime, forced) {
   const dot = name.lastIndexOf('.');
   const current = dot > 0 ? name.slice(dot + 1) : '';
+  // An HLS playlist is named .m3u8 but what gets written is the joined video,
+  // so the caller can say what the file actually is.
+  if (forced) return `${dot > 0 ? name.slice(0, dot) : name}.${forced}`;
   if (current && current.length <= 5 && /^[a-z0-9]+$/i.test(current)) return name;
   const ext = MIME_EXT[String(mime || '').toLowerCase().split(';')[0].trim()];
   return ext ? `${name}.${ext}` : name;
