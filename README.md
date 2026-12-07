@@ -317,6 +317,8 @@ panel/panel.html         rail markup
 panel/panel.css          dense two-line rows, light and dark
 panel/panel.js           rendering, filtering, detail view, copy helpers
 panel/archive.js         the rules editor, activity log and Saved gallery
+dev/serve.js             serves the real panel against a faked chrome API
+dev/harness.html         that fake API, plus a page's worth of sample traffic
 test/run.mjs             every suite, one exit code
 test/parse.mjs           every shipped file parses as a module
 test/boot.test.mjs       the service worker survives being loaded
@@ -345,6 +347,31 @@ Two of those suites exist because of bugs that shipped:
   referenced. The file parsed, no unit test imported it, and Chrome only said
   *Service worker registration failed* on reload. This imports the worker
   against a stubbed Chrome, so that becomes a test failure.
+
+### Looking at the panel without installing it
+
+```powershell
+node dev/serve.js
+```
+
+Then open `http://localhost:4321/`. That serves the **real** `panel/` files
+against a faked `chrome` API with a page's worth of sample traffic, a few
+archived files with thumbnails, and stubs for `chrome.downloads`. The panel is
+then an ordinary page: resizable, inspectable, screenshotable, and it reloads
+as fast as you can save a file.
+
+This is for *looking* at the panel, not for proving the extension works — there
+is no service worker, no `webRequest` and no debugger behind it, and previews
+fall back to their "cannot read the file" state because a page served over HTTP
+may not load `file://` URLs. `node test/run.mjs` is the check that runs the
+real code.
+
+It is worth the eleven files it costs. Every one of these was invisible in the
+source and obvious on screen: timing bars rendering full width (inline `<span>`
+ignores `height`), the search field painting light-on-dark (`color-scheme`
+undeclared), rows never showing the HTTP method, and the Saved toolbar staying
+put in the item view (an author `display: flex` overrides the browser's rule
+for `[hidden]`).
 
 The worker keeps the last 2000 requests per tab in memory. While the panel is
 open its port keeps the worker alive; when you close it the log is checkpointed

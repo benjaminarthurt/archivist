@@ -81,7 +81,10 @@ which you turn on by hand in `chrome://extensions` → Details.
 - The Saved toolbar stayed on screen in the item view, because an author
   `display: flex` overrides the browser's rule for `[hidden]`.
 
-### Tests
+### Tests and tooling
+
+`node dev/serve.js` serves the real panel files against a faked `chrome` API,
+so the panel can be opened and measured as an ordinary page.
 
 `node test/run.mjs` runs all five suites. Two exist because of bugs that
 shipped: `parse.mjs` (`node --check` parses a `.js` file as a classic script,

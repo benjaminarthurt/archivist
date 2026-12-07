@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Network Rail harness</title>
+    <link rel="stylesheet" href="/panel/panel.css" />
+  </head>
+  <body>
+    <script type="module">
+      // --- fake chrome API ------------------------------------------------
+      const listeners = { msg: [], disc: [] };
+      let subscribed = null;
+
+      const TAB = { id: 7, url: 'https://shop.example.com/cart', title: 'Cart — Example Shop' };
+
+      const t0 = Date.now() - 4000;
+      let seq = 0;
+      function mk(o) {
+        const n = seq++;
+        const start = t0 + n * 110;
+        const base = {
+          key: `r${n}:0`,
+          requestId: `r${n}`,
+          tabId: 7,
+          frameId: 0,
+          method: 'GET',
+          state: 'done',
+          startTime: start,
+          tSent: start + 3,
+          tFirstByte: start + 40 + n * 7,
+          tEnd: start + 60 + n * 11,
+          status: 200,
+          initiator: 'https://shop.example.com',
+          reqHeaders: [
+            { name: 'accept', value: '*/*' },
+            { name: 'user-agent', value: 'Mozilla/5.0 Chrome/131' },
+            { name: 'cookie', value: 'sid=abc123; theme=dark' },
+          ],
+          resHeaders: [
+            { name: 'content-type', value: 'text/plain' },
+            { name: 'cache-control', value: 'max-age=300' },
+          ],
+          ...o,
+        };
+        return base;
+      }
+
+      const DATA = [
+        mk({ url: 'https://shop.example.com/cart', type: 'main_frame', kind: 'doc', mimeType: 'text/html', size: 18422 }),
+        mk({ url: 'https://cdn.example.com/assets/app.9f2c1a.css', type: 'stylesheet', kind: 'css', mimeType: 'text/css', size: 94110 }),
+        mk({ url: 'https://cdn.example.com/assets/runtime.4b11.js', type: 'script', kind: 'js', mimeType: 'application/javascript', size: 12004 }),
+        mk({ url: 'https://cdn.example.com/assets/vendor.ba77e9.js', type: 'script', kind: 'js', mimeType: 'application/javascript', size: 841300 }),
+        mk({ url: 'https://cdn.example.com/fonts/Inter-var.woff2', type: 'font', kind: 'font', mimeType: 'font/woff2', size: 61230, fromCache: true }),
+        mk({ url: 'https://shop.example.com/api/v2/cart?include=lines,totals&currency=GBP', type: 'xmlhttprequest', kind: 'fetch', mimeType: 'application/json', size: 3310 }),
+        mk({
+          url: 'https://shop.example.com/api/v2/cart/lines',
+          type: 'xmlhttprequest',
+          kind: 'fetch',
+          method: 'POST',
+          status: 422,
+          mimeType: 'application/json',
+          size: 184,
+          requestBody: { kind: 'raw', text: '{"sku":"TT-4410","qty":3}', bytes: 25 },
+        }),
+        mk({ url: 'https://img.example.com/p/tt-4410/large.webp', type: 'image', kind: 'img', mimeType: 'image/webp', size: 221044 }),
+        mk({ url: 'https://img.example.com/p/qq-1180/large.webp', type: 'image', kind: 'img', mimeType: 'image/webp', size: 198002 }),
+        mk({ url: 'https://analytics.vendor.io/collect?v=2&tid=G-XYZ&en=page_view', type: 'ping', kind: 'other', method: 'POST', status: 204 }),
+        mk({ url: 'https://old.example.com/promo', type: 'sub_frame', kind: 'doc', status: 301, redirectedTo: 'https://shop.example.com/promo' }),
+        mk({ url: 'https://shop.example.com/promo', type: 'sub_frame', kind: 'doc', redirectedFrom: 'https://old.example.com/promo', mimeType: 'text/html', size: 4410 }),
+        mk({ url: 'https://shop.example.com/media/demo.mp4', type: 'media', kind: 'media', size: 5_240_000 }),
+        mk({
+          url: 'wss://live.example.com/socket?token=redacted',
+          type: 'websocket',
+          kind: 'ws',
+          state: 'pending',
+          status: undefined,
+          tEnd: undefined,
+          tFirstByte: undefined,
+          deep: true,
+          frameCount: 3,
+          frames: [
+            { dir: 'out', opcode: 1, at: Date.now(), text: '{"op":"subscribe","channel":"cart"}' },
+            { dir: 'in', opcode: 1, at: Date.now(), text: '{"op":"ack","channel":"cart"}' },
+            { dir: 'in', opcode: 1, at: Date.now(), text: '{"op":"update","lines":2,"total":"49.00"}' },
+          ],
+        }),
+        // one deep-captured row: real transfer size, protocol, full timing, body
+        mk({
+          url: 'https://shop.example.com/api/v2/checkout/quote',
+          type: 'Fetch',
+          kind: 'fetch',
+          method: 'POST',
+          mimeType: 'application/json',
+          deep: true,
+          cdpId: '41000.7',
+          hasBody: true,
+          protocol: 'h2',
+          ip: '151.101.1.195',
+          remotePort: 443,
+          connectionReused: false,
+          securityState: 'TLS 1.3 · X25519',
+          size: 1284,
+          transferSize: 702,
+          endOffset: 181.4,
+          cdpTiming: {
+            requestTime: 10000,
+            proxyStart: -1, proxyEnd: -1,
+            dnsStart: 1.2, dnsEnd: 14.9,
+            connectStart: 14.9, connectEnd: 61.3,
+            sslStart: 29.4, sslEnd: 61.2,
+            sendStart: 61.6, sendEnd: 61.9,
+            receiveHeadersEnd: 158.2,
+          },
+        }),
+        mk({ url: 'https://broken.example.net/pixel.gif', type: 'image', kind: 'img', state: 'error', status: undefined, error: 'net::ERR_NAME_NOT_RESOLVED', tFirstByte: undefined }),
+        mk({ url: 'https://shop.example.com/api/v2/recommendations?slot=cart-upsell&limit=8', type: 'xmlhttprequest', kind: 'fetch', status: 500, mimeType: 'application/json', size: 92 }),
+      ];
+
+      // --- a believable Saved history, with real thumbnails ---------------
+      function swatch(w, h, a, b, text) {
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const g = c.getContext('2d');
+        const grad = g.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, a); grad.addColorStop(1, b);
+        g.fillStyle = grad; g.fillRect(0, 0, w, h);
+        g.fillStyle = 'rgba(255,255,255,.85)';
+        g.font = 'bold 22px system-ui';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(text, w / 2, h / 2);
+        return c.toDataURL('image/jpeg', 0.6);
+      }
+
+      const HISTORY = [
+        { id: 901, at: Date.now() - 86400000 * 2, url: 'https://birds.example.org/photos/greenfinch-2011.jpg', host: 'birds.example.org', path: 'archivist/birds.example.org/images/photos/greenfinch-2011.jpg', rule: 'Images ≥ 200px', mime: 'image/jpeg', via: 'fetch', bytes: 214880, width: 1600, height: 1200, state: 'complete', thumb: swatch(72, 54, '#2f6b3a', '#8ab06a', 'GF') },
+        { id: 902, at: Date.now() - 3600000 * 5, url: 'https://birds.example.org/photos/wren-on-post.jpg', host: 'birds.example.org', path: 'archivist/birds.example.org/images/photos/wren-on-post.jpg', rule: 'Images ≥ 200px', mime: 'image/jpeg', via: 'deep', bytes: 486221, width: 2048, height: 1365, state: 'complete', thumb: swatch(72, 48, '#6b4a2f', '#c8a06a', 'WR') },
+        { id: 903, at: Date.now() - 600000, url: 'https://birds.example.org/calls/song-thrush.mp3', host: 'birds.example.org', path: 'archivist/birds.example.org/audio/calls/song-thrush.mp3', rule: 'Audio', mime: 'audio/mpeg', via: 'fetch', bytes: 103562, duration: 37.4, state: 'complete' },
+        { id: 904, at: Date.now() - 420000, url: 'https://birds.example.org/video/feeder-cam.mp4', host: 'birds.example.org', path: 'archivist/birds.example.org/video/feeder-cam.mp4', rule: 'Video ≥ 200px', mime: 'video/mp4', via: 'fetch', bytes: 18442111, width: 1280, height: 720, duration: 124.8, state: 'interrupted', error: 'FILE_NO_SPACE' },
+        { id: 905, at: Date.now() - 65000, url: 'https://cdn.example.com/assets/hero-banner.webp', host: 'cdn.example.com', path: 'archivist/cdn.example.com/images/assets/hero-banner.webp', rule: 'Images ≥ 200px', mime: 'image/webp', via: 'fetch', bytes: 72014, width: 1440, height: 420, state: 'complete', thumb: swatch(72, 21, '#2b3f6b', '#6a8fc8', 'HB') },
+        { id: 906, at: Date.now() - 20000, url: 'https://birds.example.org/photos/blue-tit.png', host: 'birds.example.org', path: 'archivist/birds.example.org/images/photos/blue-tit.png', rule: 'Images ≥ 200px', mime: 'image/png', via: 'fetch', bytes: 338901, width: 1200, height: 1200, state: 'complete', thumb: swatch(64, 64, '#1f5f7a', '#8ad0e0', 'BT') },
+      ];
+      window.chrome = {
+        runtime: {
+          connect() {
+            return {
+              onMessage: { addListener: (fn) => listeners.msg.push(fn) },
+              onDisconnect: { addListener: (fn) => listeners.disc.push(fn) },
+              postMessage(msg) {
+                if (msg.type === 'subscribe') {
+                  subscribed = msg.tabId;
+                  queueMicrotask(() =>
+                    emit({ type: 'snapshot', tabId: msg.tabId, entries: DATA.slice(0, 12), deep: false, settings: { recording: true, preserveLog: false } }),
+                  );
+                  // a late-arriving burst, like a real page settling
+                  setTimeout(() => emit({ type: 'patch', tabId: msg.tabId, entries: DATA.slice(12) }), 700);
+                }
+                if (msg.type === 'clear') emit({ type: 'cleared', tabId: msg.tabId });
+                if (msg.type === 'deepOn') {
+                  setTimeout(() => emit({ type: 'deepResult', tabId: msg.tabId, ok: true }), 120);
+                }
+                if (msg.type === 'deepOff') {
+                  setTimeout(() => emit({ type: 'deep', tabId: msg.tabId, on: false, reason: 'off' }), 60);
+                }
+                if (msg.type === 'archiveState') {
+                  queueMicrotask(() =>
+                    emit({
+                      type: 'archiveState',
+                      totals: { saved: 2, skipped: 1, failed: 0, bytes: 318_442 },
+                      log: [
+                        { at: Date.now() - 4000, action: 'saved', url: 'https://birds.example.org/photos/greenfinch-2011.jpg', rule: 'Images ≥ 200px', detail: 'archivist/birds.example.org/images/greenfinch-2011.jpg', bytes: 214_880, width: 1600, height: 1200 },
+                        { at: Date.now() - 2500, action: 'skipped', url: 'https://birds.example.org/icons/pin.png', rule: 'Images ≥ 200px', detail: 'too small on screen', bytes: 820, width: 24, height: 24 },
+                        { at: Date.now() - 900, action: 'saved', url: 'https://birds.example.org/calls/song-thrush.mp3', rule: 'Audio', detail: 'archivist/birds.example.org/audio/song-thrush.mp3', bytes: 103_562, duration: 37.4 },
+                        { at: Date.now() - 200, action: 'manifest', url: 'birds.example.org', rule: 'manifest', detail: 'archivist/birds.example.org/archivist-manifest.json · 4 files' },
+                      ],
+                    }),
+                  );
+                }
+                if (msg.type === 'archiveForget') {
+                  queueMicrotask(() => emit({ type: 'archiveState', totals: { saved: 0, skipped: 0, failed: 0, bytes: 0 }, log: [] }));
+                }
+                if (msg.type === 'getBody') {
+                  setTimeout(
+                    () =>
+                      emit({
+                        type: 'body',
+                        tabId: msg.tabId,
+                        key: msg.key,
+                        body: '{"quote":{"subtotal":"44.00","shipping":"5.00","total":"49.00"},"currency":"GBP","lines":[{"sku":"TT-4410","qty":3}]}',
+                      }),
+                    200,
+                  );
+                }
+                if (msg.type === 'setSettings') emit({ type: 'settings', settings: { recording: msg.settings.recording ?? true, preserveLog: false } });
+              },
+            };
+          },
+        },
+        tabs: {
+          query: async () => [TAB],
+          get: async () => TAB,
+          onActivated: { addListener() {} },
+          onUpdated: { addListener() {} },
+        },
+        storage: makeStorage(),
+        downloads: {
+          async search({ id }) {
+            if (id === 904) return [];
+            const rec = (HISTORY || []).find((r) => r.id === id);
+            const path = 'C:/Users/you/Downloads/' + (rec ? rec.path : 'unknown');
+            return [{ id, exists: true, state: 'complete', filename: path.split('/').join(String.fromCharCode(92)) }];
+          },
+          async show(id) { console.log('downloads.show', id); },
+          async open(id) { console.log('downloads.open', id); },
+          showDefaultFolder() { console.log('downloads.showDefaultFolder'); },
+          async download({ url, filename, conflictAction }) {
+            const text = await (await fetch(url)).text();
+            window.__downloads = window.__downloads || [];
+            window.__downloads.push({ filename, conflictAction, text });
+            return 5000 + window.__downloads.length;
+          },
+          onChanged: { addListener() {} },
+        },
+      };
+
+
+      function makeStorage() {
+        const local = {};
+        const session = {};
+        const changeListeners = [];
+        const pick = (bag, keys) => {
+          if (keys === null || keys === undefined) return { ...bag };
+          const list = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys);
+          const out = {};
+          for (const k of list) if (k in bag) out[k] = bag[k];
+          return out;
+        };
+        const area = (bag, name) => ({
+          get: async (keys) => pick(bag, keys),
+          set: async (obj) => {
+            const changes = {};
+            for (const [k, v] of Object.entries(obj)) {
+              changes[k] = { oldValue: bag[k], newValue: v };
+              bag[k] = v;
+            }
+            for (const fn of changeListeners) fn(changes, name);
+          },
+          remove: async (key) => {
+            delete bag[key];
+          },
+        });
+        return {
+          local: area(local, 'local'),
+          session: area(session, 'session'),
+          onChanged: { addListener: (fn) => changeListeners.push(fn) },
+        };
+      }
+
+      function emit(msg) {
+        for (const fn of listeners.msg) fn(msg);
+      }
+
+      await chrome.storage.local.set({ archiveHistory: HISTORY });
+
+      // --- mount the real panel markup, then the real script --------------
+      const html = await (await fetch('/panel/panel.html')).text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      document.body.innerHTML = doc.body.innerHTML;
+      for (const s of document.body.querySelectorAll('script')) s.remove();
+      await import('/panel/panel.js');
+    </script>
+  </body>
+</html>
