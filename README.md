@@ -258,6 +258,33 @@ What it costs, and what it cannot do:
   they are archived already — but as fragments. Nothing here reassembles them
   into a playable file; you would need ffmpeg and the playlist.
 
+### Images delivered as blob URLs
+
+Some sites do not put an image's address in the `<img>` tag. They fetch the
+bytes with a script and hand them over as a `blob:` URL, so the rail shows two
+rows for one picture:
+
+| Row | URL | Type | Has the bytes? |
+| --- | --- | --- | --- |
+| the `<img>` load | `blob:https://site/23984239…` | img | no address to fetch |
+| the real request | `https://cdn3.site/…/9777.jpeg?Signature=…` | fetch | yes |
+
+The archiver saves the second one. It matches an *Images* rule even though its
+type is `fetch`, because the rule is judged on the response's `Content-Type`
+as well as on how the request was made. The `blob:` row is logged as skipped,
+not saved — a blob URL belongs to the page that made it and cannot be fetched
+from anywhere else, and saving both would write every picture twice.
+
+Two consequences worth knowing:
+
+- **Signing parameters are stripped from filenames.** A CDN that signs each URL
+  hands you a different `Signature` and `Expires` every visit; folding those
+  into the name would save the same picture again each time. `?w=200` and
+  friends still separate variants.
+- **A blob URL is new on every page load**, so the "already archived this
+  session" check cannot recognise one. Deduplication relies on the real
+  request's URL, which is why the archiver prefers it.
+
 ### Rule fields
 
 | Field | Effect |

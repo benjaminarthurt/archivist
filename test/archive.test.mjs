@@ -313,6 +313,99 @@ await check('a still-loading image is not treated as streamed media', async () =
   assert.equal(offscreen.length, 0, 'only media should be acted on early');
 });
 
+// ---- images delivered as blob URLs ---------------------------------------
+//
+// The shape a real site produced: a signed CDN URL fetched by XHR, served from
+// the cache, whose bytes the page wraps in a blob URL and hands to an <img>.
+// Two rows appear for one picture; only one of them has an address.
+
+const SIGNED =
+  'https://cdn3.example.com/4601/9777.jpeg?ngsw-bypass=true&Expires=1797300602' +
+  '&Key-Pair-Id=K23PG5J1AWEZX5&Signature=Sg1STWVyutER2TCYW6ro30gmcsYegG';
+
+const blobRow = (patch = {}) => ({
+  key: 'b1',
+  tabId: 7,
+  url: 'blob:https://example.com/23984239874982349823',
+  kind: 'img',
+  mimeType: 'image/jpeg',
+  method: 'GET',
+  status: 200,
+  state: 'done',
+  size: 51_700,
+  transferSize: 0,
+  ...patch,
+});
+
+const xhrRow = (patch = {}) => ({
+  key: 'x1',
+  tabId: 7,
+  url: SIGNED,
+  kind: 'fetch',
+  mimeType: 'image/jpeg',
+  method: 'GET',
+  status: 200,
+  state: 'done',
+  size: 4400,
+  // Served from the HTTP cache, so nothing crossed the wire.
+  transferSize: 0,
+  ...patch,
+});
+
+await check('an image fetched by XHR is saved by an image rule', async () => {
+  probeReply = { ok: true, bytes: 51_700, mime: 'image/jpeg', width: 1280, height: 960, blobUrl: 'blob:fake/x' };
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(xhrRow());
+  await settle();
+
+  assert.equal(downloads.length, 1, `expected one download, got ${downloads.length}`);
+  // The signature is gone from the name, so a later visit overwrites nothing.
+  assert.equal(downloads[0].filename, 'archivist/cdn3.example.com/images/4601/9777.jpeg');
+});
+
+await check('the blob row is logged, not saved', async () => {
+  probeReply = { ok: true, bytes: 51_700, mime: 'image/jpeg', width: 1280, height: 960, blobUrl: 'blob:fake/b' };
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(blobRow());
+  await settle();
+
+  assert.equal(offscreen.length, 0, 'a blob URL must never be fetched');
+  assert.equal(downloads.length, 0);
+  const last = archiveState().log.at(-1);
+  assert.equal(last.action, 'skipped');
+  assert.match(last.detail, /blob URL/);
+  assert.equal(last.url, blobRow().url);
+});
+
+await check('one picture, two rows, one file', async () => {
+  probeReply = { ok: true, bytes: 51_700, mime: 'image/jpeg', width: 1280, height: 960, blobUrl: 'blob:fake/1' };
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' });
+  await consider(xhrRow());
+  await consider(blobRow());
+  await settle();
+  assert.equal(downloads.length, 1, `expected one download, got ${downloads.length}`);
+});
+
+await check('a blob row matching no rule stays quiet', async () => {
+  await configure({ name: 'Audio', kinds: ['media'], mimeContains: 'audio' });
+  // The log is module state that outlives initArchive(), so count this URL
+  // rather than the whole list.
+  const before = archiveState().log.filter((e) => e.url === blobRow().url).length;
+  await consider(blobRow());
+  await settle();
+  const after = archiveState().log.filter((e) => e.url === blobRow().url).length;
+  assert.equal(after, before, 'an unmatched blob row should not be logged');
+});
+
+await check('a cached response is not mistaken for an empty one', async () => {
+  probeReply = { ok: true, bytes: 51_700, mime: 'image/jpeg', width: 1280, height: 960, blobUrl: 'blob:fake/c' };
+  // minBytes would reject anything judged on transferSize, which is 0 here.
+  await configure({ name: 'Images', kinds: ['img'], minPixels: 200, minBytes: 1024, folder: 'images' });
+  await consider(xhrRow());
+  await settle();
+  assert.equal(downloads.length, 1, 'a cached file was rejected as too small');
+});
+
 console.log(`${passed} passed, ${fails.length} failed`);
 for (const line of fails) console.log('  FAIL ' + line);
 process.exit(fails.length ? 1 : 0);

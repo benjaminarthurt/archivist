@@ -27,6 +27,8 @@ const MAX_SEEN = 5000;
 // A body relayed out of deep capture crosses two message boundaries as base64,
 // so there is a ceiling past which it is cheaper to admit defeat.
 const MAX_RELAY_BYTES = 24 * 1024 * 1024;
+const BLOB_NOTE =
+  'blob URL — no address to fetch; saved from the request that supplied the bytes';
 
 let rules = [];
 let settings = null;
@@ -92,7 +94,10 @@ export async function consider(entry) {
   if (entry.state !== 'done') return;
   if (entry.status !== undefined && (entry.status < 200 || entry.status >= 300)) return;
   if (entry.status === 204 || entry.method === 'HEAD') return;
-  if (!/^https?:/i.test(entry.url)) return;
+  if (!/^https?:/i.test(entry.url)) {
+    noteUnfetchable(entry);
+    return;
+  }
   if (seen.has(entry.url)) return;
 
   for (const rule of rules) {
@@ -102,6 +107,26 @@ export async function consider(entry) {
     enqueue(entry, rule);
     return; // first matching rule wins, so files land in one place
   }
+}
+
+/**
+ * A blob: row is the page handing itself bytes it already holds: there is no
+ * address to fetch, and a blob URL belongs to the agent that made it, so the
+ * offscreen document could not resolve it even if it tried. The file is
+ * archived from the request that supplied those bytes instead.
+ *
+ * Worth a line in the log all the same, because a blob row carries the real
+ * MIME and looks exactly like something a rule should have saved. Dropping it
+ * in silence is what made this hard to work out.
+ */
+function noteUnfetchable(entry) {
+  if (!/^blob:/i.test(entry.url)) return;
+  if (seen.has(entry.url)) return;
+  const rule = rules.find((candidate) => rejectOnMetadata(candidate, entry) === null);
+  if (!rule) return;
+  seen.add(entry.url);
+  trimSeen();
+  record('skipped', entry, rule, BLOB_NOTE, undefined, 'blob');
 }
 
 /**

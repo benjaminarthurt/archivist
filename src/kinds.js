@@ -63,3 +63,17 @@ const CDP_TYPE_TO_KIND = {
 export function kindForCdp(resourceType) {
   return CDP_TYPE_TO_KIND[resourceType] || 'other';
 }
+
+// What a response's own Content-Type says it is, in the same buckets.
+//
+// A page may load an image by <img src> (resourceType image, kind 'img') or by
+// fetching it and wrapping the bytes in a blob URL (resourceType
+// xmlhttprequest, kind 'fetch'). Both are images; only the delivery differs.
+// Rules are written about content, so the MIME gets a say in the bucket.
+export function kindForMime(mime) {
+  const type = String(mime || '').toLowerCase().split(';')[0].trim();
+  if (type.startsWith('image/')) return 'img';
+  if (type.startsWith('video/') || type.startsWith('audio/')) return 'media';
+  if (type.startsWith('font/')) return 'font';
+  return undefined;
+}

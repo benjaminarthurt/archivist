@@ -437,6 +437,84 @@ check('ordinary resources are not streamed media', () => {
   assert.equal(isStreamedMedia(undefined), false);
 });
 
+// ---- blob-delivered media -------------------------------------------------
+//
+// A page that fetches an image by XHR and hands the bytes to a blob URL makes
+// the real request look like a fetch, not an image. Rules are about content.
+
+check('an image rule accepts an image fetched by XHR', () => {
+  const xhr = entry({ kind: 'fetch', mimeType: 'image/jpeg' });
+  assert.equal(rejectOnMetadata(images, xhr), null);
+});
+
+check('a video rule accepts video fetched by XHR, as it always did', () => {
+  assert.equal(rejectOnMetadata(video, entry({ kind: 'fetch', mimeType: 'video/mp4' })), null);
+});
+
+check('the MIME does not let through something of another type', () => {
+  // kindForMime gives 'img' only for image/*; JSON stays a fetch.
+  assert.equal(rejectOnMetadata(images, entry({ kind: 'fetch', mimeType: 'application/json' })), 'kind');
+  assert.equal(rejectOnMetadata(images, entry({ kind: 'fetch', mimeType: '' })), 'kind');
+});
+
+check('a rule naming fetch still only wants fetches', () => {
+  const api = newRule({ name: 'API', kinds: ['fetch'], mimeContains: 'json' });
+  assert.equal(rejectOnMetadata(api, entry({ kind: 'fetch', mimeType: 'application/json' })), null);
+  assert.equal(rejectOnMetadata(api, entry()), 'kind');
+});
+
+// ---- sizes on a cached response -------------------------------------------
+
+check('a cached response is judged on its declared length', () => {
+  const rule = newRule({ name: 'Big', kinds: [], minBytes: 1024 });
+  // Served from the HTTP cache: nothing crossed the wire, but the file is real.
+  const cached = entry({ transferSize: 0, size: 4400 });
+  assert.equal(rejectOnMetadata(rule, cached), null);
+});
+
+check('a transferred size is still preferred when there is one', () => {
+  const rule = newRule({ name: 'Big', kinds: [], minBytes: 1024 });
+  assert.equal(rejectOnMetadata(rule, entry({ transferSize: 400, size: 99_999 })), 'too small');
+});
+
+check('a genuinely small cached file is still rejected', () => {
+  const rule = newRule({ name: 'Big', kinds: [], minBytes: 1024 });
+  assert.equal(rejectOnMetadata(rule, entry({ transferSize: 0, size: 200 })), 'too small');
+});
+
+// ---- signed URLs ----------------------------------------------------------
+
+check('a re-signed CDN URL keeps the same filename', () => {
+  const base = 'https://cdn3.example.com/4601/9777.jpeg';
+  const query = '?ngsw-bypass=true&Expires=%s&Key-Pair-Id=K23PG5J1AWEZX5&Signature=%s';
+  const options = { base: 'archivist', folder: 'images', mime: 'image/jpeg' };
+  const first = filenameFor(base + query.replace('%s', '1797300602').replace('%s', 'AAAA'), options);
+  const later = filenameFor(base + query.replace('%s', '1799999999').replace('%s', 'ZZZZ'), options);
+  assert.equal(first, later);
+  assert.equal(first, 'archivist/cdn3.example.com/images/4601/9777.jpeg');
+});
+
+check('a query that names a variant still separates the files', () => {
+  const options = { base: 'archivist', folder: '', mime: 'image/jpeg' };
+  const small = filenameFor('https://x.test/a.jpg?w=200', options);
+  const large = filenameFor('https://x.test/a.jpg?w=1600', options);
+  assert.notEqual(small, large);
+});
+
+check('parameter order does not change the name', () => {
+  const options = { base: 'archivist', folder: '', mime: 'image/jpeg' };
+  assert.equal(
+    filenameFor('https://x.test/a.jpg?w=200&h=100', options),
+    filenameFor('https://x.test/a.jpg?h=100&w=200', options),
+  );
+});
+
+check('an AWS-signed URL loses only its signing parameters', () => {
+  const options = { base: 'archivist', folder: '', mime: 'image/jpeg' };
+  const signed = 'https://b.s3.example.com/a.jpg?size=full&X-Amz-Signature=abc&X-Amz-Date=20260101';
+  assert.equal(filenameFor(signed, options), filenameFor('https://b.s3.example.com/a.jpg?size=full', options));
+});
+
 console.log(`${passed} passed, ${fails.length} failed`);
 for (const line of fails) console.log('  FAIL ' + line);
 process.exit(fails.length ? 1 : 0);

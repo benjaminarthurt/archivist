@@ -4,6 +4,31 @@ Versions here are the `version` field in `manifest.json`, which is what Chrome
 shows on the extension's card. Bump it with any change you will reload for —
 the number on the card is the quickest way to tell whether the reload took.
 
+## 0.2.1
+
+Nothing was saved on a site that delivers its images as blob URLs. Three
+separate causes, found by walking one request through the archiver.
+
+- **A rule's types now consider the response, not only the request.** A page
+  that fetches an image by XHR and hands the bytes to `URL.createObjectURL`
+  makes a request of kind `fetch` carrying `Content-Type: image/jpeg`. An
+  *Images* rule asked for kind `img` and rejected it. Either answer satisfies
+  the rule now, so existing rules start working without being edited.
+- **A response served from the cache is no longer judged empty.** `transferSize`
+  is 0 when nothing crossed the wire, and `??` treats 0 as a value, so any rule
+  with a size floor rejected every cached file. The declared length is used
+  when nothing was transferred.
+- **A re-signed CDN URL keeps its filename.** `Expires`, `Signature`,
+  `Key-Pair-Id`, `X-Amz-*` and friends were folded into the name, so the same
+  picture arrived again under a new name on every visit. Signing and
+  cache-busting parameters are dropped; a query that names a variant, like
+  `?w=200`, still separates the files.
+
+A `blob:` row is also no longer dropped in silence. Its bytes cannot be
+fetched — a blob URL belongs to the agent that created it — but it carries a
+real MIME and looks exactly like something a rule should have saved, so it is
+now logged as skipped, saying the file comes from the request that supplied it.
+
 ## 0.2.0
 
 Everything below landed as one stretch of work on top of 0.1.0 and was never

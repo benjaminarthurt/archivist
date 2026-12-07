@@ -5,6 +5,8 @@
 // can reject a request without touching the network, while the expensive half
 // (pixel dimensions, media duration) needs the actual bytes in hand.
 
+import { kindForMime } from './kinds.js';
+
 export const DEFAULT_SETTINGS = {
   enabled: false,
   scope: 'tab', // 'tab' archives only the tab you switched it on for; 'all' every tab
@@ -72,7 +74,7 @@ export function needsProbe(rule) {
  */
 export function rejectOnMetadata(rule, entry) {
   if (!rule.enabled) return 'rule off';
-  if (rule.kinds.length && !rule.kinds.includes(entry.kind)) return 'kind';
+  if (rule.kinds.length && !matchesKind(rule, entry)) return 'kind';
   if (rule.urlContains && !entry.url.toLowerCase().includes(rule.urlContains.toLowerCase())) {
     return 'url';
   }
@@ -85,11 +87,38 @@ export function rejectOnMetadata(rule, entry) {
   }
   // Only reject on a size we actually know; an absent Content-Length is checked
   // again once the bytes arrive.
-  const declared = entry.transferSize ?? entry.size;
+  const declared = declaredSize(entry);
   if (rule.minBytes > 0 && typeof declared === 'number' && declared < rule.minBytes) {
     return 'too small';
   }
   return null;
+}
+
+/**
+ * A rule's types, against both how the request was made and what came back.
+ *
+ * A page that fetches an image by XHR and hands it to a blob URL produces a
+ * request of kind 'fetch' carrying `Content-Type: image/jpeg`. An Images rule
+ * is about the content, so either answer satisfies it.
+ */
+function matchesKind(rule, entry) {
+  if (rule.kinds.includes(entry.kind)) return true;
+  const byMime = kindForMime(entry.mimeType);
+  return byMime !== undefined && rule.kinds.includes(byMime);
+}
+
+/**
+ * The size to judge a rule on before the bytes are in hand.
+ *
+ * `transferSize` is what came over the wire, which is 0 for a response served
+ * from the cache — a real answer to a different question. Falling back to the
+ * declared length keeps a cached file from being rejected as empty.
+ */
+function declaredSize(entry) {
+  if (typeof entry.transferSize === 'number' && entry.transferSize > 0) {
+    return entry.transferSize;
+  }
+  return typeof entry.size === 'number' ? entry.size : undefined;
 }
 
 /**

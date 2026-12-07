@@ -51,9 +51,50 @@ export function filenameFor(url, { base = 'archivist', folder = '', mime = '' } 
   }
 
   name = segment(name) || 'index';
-  if (parsed.search) name = beforeExtension(name, `~${digest(parsed.search)}`);
+  const query = meaningfulQuery(parsed.searchParams);
+  if (query) name = beforeExtension(name, `~${digest(query)}`);
   parts.push(withExtension(name, mime));
   return parts.join('/');
+}
+
+// Query parameters that identify the request rather than the file: a signature
+// and its expiry, or a cache-buster. A CDN re-signs every visit, so folding
+// these into the filename would save the same picture again under a new name
+// each time the page is opened.
+const EPHEMERAL_PARAMS = new Set([
+  'expires',
+  'signature',
+  'sig',
+  'key-pair-id',
+  'policy',
+  'token',
+  'access_token',
+  'auth',
+  'ngsw-bypass',
+  '_',
+  'cb',
+  'cachebuster',
+]);
+
+const EPHEMERAL_PREFIXES = ['x-amz-', 'x-goog-', 'goog-'];
+
+function isEphemeral(name) {
+  const key = name.toLowerCase();
+  if (EPHEMERAL_PARAMS.has(key)) return true;
+  return EPHEMERAL_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/**
+ * The part of a query string that distinguishes one file from another, sorted
+ * so parameter order cannot change the name. Empty when every parameter was
+ * about delivery, in which case the name needs no digest at all.
+ */
+function meaningfulQuery(params) {
+  const kept = [];
+  for (const [key, value] of params) {
+    if (!isEphemeral(key)) kept.push(`${key}=${value}`);
+  }
+  return kept.sort().join('&');
 }
 
 function segment(text) {
