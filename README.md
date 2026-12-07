@@ -1,6 +1,7 @@
 # Network Rail
 
 [![version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbenjaminarthurt%2Farchivist%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=3b7dd8)](manifest.json)
+[![license](https://img.shields.io/github/license/benjaminarthurt/archivist?color=3b7dd8)](LICENSE)
 
 A DevTools-style network view that lives in Chrome's side panel — a narrow rail
 down the edge of the window, always visible, no inspector required.
@@ -378,3 +379,7 @@ for `[hidden]`).
 The worker keeps the last 2000 requests per tab in memory. While the panel is
 open its port keeps the worker alive; when you close it the log is checkpointed
 into `chrome.storage.session`, so reopening the panel still shows recent traffic.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).
