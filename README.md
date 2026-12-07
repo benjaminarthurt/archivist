@@ -1,5 +1,7 @@
 # Network Rail
 
+[![version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbenjaminarthurt%2Farchivist%2Fmain%2Fmanifest.json&query=%24.version&label=version&color=3b7dd8)](manifest.json)
+
 A DevTools-style network view that lives in Chrome's side panel — a narrow rail
 down the edge of the window, always visible, no inspector required.
 
