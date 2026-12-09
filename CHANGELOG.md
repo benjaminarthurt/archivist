@@ -4,6 +4,47 @@ Versions here are the `version` field in `manifest.json`, which is what Chrome
 shows on the extension's card. Bump it with any change you will reload for —
 the number on the card is the quickest way to tell whether the reload took.
 
+## 0.5.0
+
+### A blocklist
+
+A **Blocked** tab, beside Saved and Rules: patterns that are never archived
+whatever a rule matches. One per line.
+
+```
+*.gstatic.com
+analytics.example.com
+*/tracking/*
+```
+
+`*` stands for any run of characters. A pattern containing `/` is matched
+against the whole URL; one without is matched against the hostname. A pattern
+beginning `*.` covers the bare domain too, because blocking `*.gstatic.com`
+means `gstatic.com` as well. Lines starting `#` are notes.
+
+- Checked before any rule, so a blocked URL is never fetched, measured or
+  recorded. On a page pulling three hundred sprites that is three hundred
+  requests not made.
+- Patterns are anchored, so `*.gstatic.com` does not match `notgstatic.com` or
+  `gstatic.com.example.net`, and a host pattern looks only at the hostname —
+  a URL that mentions a blocked host in its query string is not blocked.
+- Reported in *Activity* once per pattern and host, not once per request.
+- Applies to eager media and to HLS playlists as well as ordinary responses.
+- It does not filter the rail, which still shows every connection; and it does
+  not reach inside an HLS join, where a half-blocked playlist would only yield
+  a video with holes in it.
+
+This is a separate list rather than a per-rule exclusion because `urlExcludes`
+has to be repeated in every rule, and "never archive this" is said once.
+
+### Fixes
+
+- The Blocked tab's warning about a pattern that matches everything could never
+  fire: the list it checked held the raw lines rather than the compiled
+  patterns, so the property it read was always undefined. The pattern count was
+  right either way, which is what hid it. Caught by looking at the panel, not
+  by a test — the panel's rendering has none.
+
 ## 0.4.0
 
 **Renamed to Archivist**, and the panel turned around to match. Archiving

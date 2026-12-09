@@ -592,6 +592,111 @@ await check('a live stream is saved, and said to be incomplete', async () => {
   assert.match(saved.detail, /still being written/);
 });
 
+// ---- the blocklist --------------------------------------------------------
+//
+// Never-archive patterns, checked before any rule. The point is that a blocked
+// URL costs nothing: it is not fetched, so a sprite CDN cannot generate
+// hundreds of pointless requests on every page.
+
+const blockedProbe = {
+  ok: true,
+  bytes: 90_000,
+  mime: 'image/png',
+  width: 800,
+  height: 600,
+  blobUrl: 'blob:fake/blocked',
+};
+
+await check('a blocked URL is not fetched, though the rule matches', async () => {
+  probeReply = blockedProbe;
+  await configure(
+    { name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' },
+    { blocklist: ['*.gstatic.com'] },
+  );
+  await consider(entry({ url: 'https://fonts.gstatic.com/s/logo.png', mimeType: 'image/png' }));
+  await settle();
+
+  assert.equal(offscreen.length, 0, 'a blocked URL reached the network');
+  assert.equal(downloads.length, 0);
+});
+
+await check('the block is said once per pattern and host', async () => {
+  probeReply = blockedProbe;
+  await configure(
+    { name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' },
+    { blocklist: ['*.gstatic.com'] },
+  );
+  const before = archiveState().log.filter((e) => e.rule === 'blocklist').length;
+  for (let i = 0; i < 6; i += 1) {
+    await consider(entry({ key: `g${i}`, url: `https://fonts.gstatic.com/s/${i}.png` }));
+  }
+  await settle();
+  const added = archiveState().log.filter((e) => e.rule === 'blocklist').length - before;
+  assert.equal(added, 1, `expected one blocklist line, got ${added}`);
+  const last = archiveState().log.at(-1);
+  assert.match(last.detail, /blocked by \*\.gstatic\.com/);
+});
+
+await check('a second blocked host gets its own line', async () => {
+  probeReply = blockedProbe;
+  await configure(
+    { name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' },
+    { blocklist: ['*.gstatic.com'] },
+  );
+  const before = archiveState().log.filter((e) => e.rule === 'blocklist').length;
+  await consider(entry({ key: 'a', url: 'https://fonts.gstatic.com/a.png' }));
+  await consider(entry({ key: 'b', url: 'https://maps.gstatic.com/b.png' }));
+  await settle();
+  const added = archiveState().log.filter((e) => e.rule === 'blocklist').length - before;
+  assert.equal(added, 2, `expected two lines, got ${added}`);
+});
+
+await check('everything not blocked is archived as before', async () => {
+  probeReply = { ok: true, bytes: 214_880, mime: 'image/jpeg', width: 1600, height: 1200, blobUrl: 'blob:fake/ok' };
+  await configure(
+    { name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' },
+    { blocklist: ['*.gstatic.com'] },
+  );
+  await consider(entry());
+  await settle();
+  assert.equal(downloads.length, 1, 'the blocklist swallowed an unrelated image');
+});
+
+await check('the blocklist also stops a video saved on start', async () => {
+  probeReply = videoReply;
+  await configure(
+    { name: 'Video', kinds: ['media'], mimeContains: 'video' },
+    { eagerMedia: true, blocklist: ['*/preview/*'] },
+  );
+  await considerStart(started({ url: 'https://birds.test/preview/feeder-cam.mp4' }));
+  await settle();
+  assert.equal(offscreen.length, 0, 'an eager fetch ignored the blocklist');
+  assert.equal(downloads.length, 0);
+});
+
+await check('the blocklist also stops an HLS playlist', async () => {
+  hlsReply = joined;
+  await configure(
+    { name: 'Video', kinds: ['media'], mimeContains: 'video', folder: 'video' },
+    { blocklist: ['*.example.com'] },
+  );
+  await consider(playlistRow());
+  await settle();
+  assert.equal(offscreen.length, 0, 'a blocked playlist was joined');
+  assert.equal(downloads.length, 0);
+});
+
+await check('an empty blocklist changes nothing', async () => {
+  probeReply = { ok: true, bytes: 214_880, mime: 'image/jpeg', width: 1600, height: 1200, blobUrl: 'blob:fake/none' };
+  await configure(
+    { name: 'Images', kinds: ['img'], minPixels: 200, folder: 'images' },
+    { blocklist: [] },
+  );
+  await consider(entry());
+  await settle();
+  assert.equal(downloads.length, 1);
+});
+
 console.log(`${passed} passed, ${fails.length} failed`);
 for (const line of fails) console.log('  FAIL ' + line);
 process.exit(fails.length ? 1 : 0);

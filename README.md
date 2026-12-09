@@ -349,6 +349,49 @@ once per stream.
   seeking within one. `ffmpeg -i saved.ts -c copy saved.mp4` fixes it without
   re-encoding.
 
+### Never archiving certain hosts
+
+Rules say what is worth keeping. The **Blocked** tab says what is never worth
+keeping, whatever a rule matches — a sprite CDN, a font host, an analytics
+endpoint. One pattern per line:
+
+```
+*.gstatic.com
+analytics.example.com
+*/tracking/*
+https://cdn.x.test/sprites/*
+```
+
+`*` stands for any run of characters. **A pattern with a `/` in it is matched
+against the whole URL; one without is matched against the hostname.**
+
+| Pattern | Matches |
+| --- | --- |
+| `*.gstatic.com` | that host and anything under it, `gstatic.com` included |
+| `analytics.example.com` | that host exactly, not its subdomains |
+| `*/tracking/*` | any URL with `/tracking/` in its path |
+| `https://cdn.x.test/sprites/*` | one folder on one host |
+| `# a note` | ignored, so you can annotate the list |
+
+Patterns are anchored at both ends, so `*.gstatic.com` does not match
+`notgstatic.com` or `gstatic.com.example.net`. A host pattern looks only at the
+hostname, so a URL that merely *mentions* a blocked host in its query string is
+not blocked.
+
+Blocking happens before any rule, so a blocked URL is never fetched, measured
+or recorded — it costs nothing. Each pattern is reported in *Activity* once per
+host rather than once per request, because a sprite CDN can be several hundred
+requests on a single page.
+
+Two things it deliberately does not do:
+
+- **It does not hide anything from the rail.** The rail shows every connection
+  the tab makes; blocking is about archiving only.
+- **It does not reach inside an HLS join.** A playlist is one file: if the
+  playlist is blocked, nothing is fetched, but blocking a segment host while
+  allowing the playlist would only produce a video with holes in it, so the
+  join ignores the list once it has started.
+
 ### Rule fields
 
 | Field | Effect |
@@ -401,6 +444,7 @@ src/deep.js              chrome.debugger collector (opt-in, per tab)
 src/kinds.js             resourceType → filter bucket, for both protocols
 src/media.js             Content-Range totals, and what counts as streamed
 src/hls.js               .m3u8 parsing: variants, segments, keys, containers
+src/blocklist.js         never-archive patterns, and what they match
 src/archive.js           rule matching, queueing, dedupe, the download call
 src/rules.js             rule shape, presets, two-phase matching
 src/naming.js            URL → a safe path under Downloads
@@ -419,6 +463,7 @@ test/parse.mjs           every shipped file parses as a module
 test/boot.test.mjs       the service worker survives being loaded
 test/archive.test.mjs    a request in, a file out of chrome.downloads
 test/rules.test.mjs      rule matching, filenames, history, manifest contents
+test/blocklist.test.mjs  the never-archive patterns, mostly the false positives
 test/hls.test.mjs        the playlist parser, on text alone
 test/join.test.mjs       the HLS join: ordering, decryption, the refusals
 test/manifest.test.mjs   when the automatic manifest writer fires

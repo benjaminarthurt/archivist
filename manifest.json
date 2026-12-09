@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Archivist",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A narrow, always-on network panel along the edge of the screen. See every connection a page makes, filtered by type.",
   "minimum_chrome_version": "116",
   "permissions": [

@@ -18,6 +18,9 @@ export const DEFAULT_SETTINGS = {
   // request finishes — which for streamed media means never, unless you watch
   // to the end.
   eagerMedia: false,
+  // Patterns never to archive, whatever a rule says. One per entry; see
+  // src/blocklist.js for what they match.
+  blocklist: [],
 };
 
 export function newRule(patch = {}) {

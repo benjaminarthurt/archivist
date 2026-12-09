@@ -326,6 +326,50 @@ body {
 
 /* --------------------------------------------------------------- detail */
 
+/* ---------------------------------------------------- the blocklist box */
+
+.arch-block-box {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 2px 0 4px;
+  padding: 6px 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-sunk);
+  color: var(--ink);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+  color-scheme: dark light;
+}
+
+.arch-block-box:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.arch-block-status {
+  margin: 0 0 8px;
+}
+
+.arch-block-status.is-bad {
+  color: var(--bad);
+}
+
+.arch-block-help {
+  margin: 2px 0 6px;
+}
+
+.arch-block-help dt {
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.arch-block-help dd {
+  margin: 0 0 6px;
+  color: var(--ink-dim);
+}
+
 /* ---------------------------------------------- layout: page and the rail
  *
  * Archiving is the page and takes the space. The network rail sits behind a

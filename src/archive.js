@@ -9,6 +9,7 @@
 
 import { broadcast } from './store.js';
 import { base64Bytes, getRawBody, isDeep } from './deep.js';
+import { blockedBy, compileBlocklist } from './blocklist.js';
 import { isPlaylist } from './hls.js';
 import { noteSaved, noteState } from './history.js';
 import { isStreamedMedia } from './media.js';
@@ -34,6 +35,11 @@ const BLOB_NOTE =
 let rules = [];
 let settings = null;
 let ready = null;
+
+/** The blocklist, compiled once per settings change rather than per request. */
+let blocklist = [];
+/** `pattern host` already reported, so a blocked CDN is said once, not 400 times. */
+const announcedBlocks = new Set();
 
 /** URLs already archived this session, so revisiting a page is cheap. */
 const seen = new Set();
@@ -85,6 +91,12 @@ async function refresh() {
   rules = got.rules;
   settings = got.settings;
 
+  const next = compileBlocklist(settings.blocklist);
+  // Editing the list should let it speak again: otherwise a pattern added now
+  // would block silently, having already "been said" under its old wording.
+  if (describeBlocklist(next) !== describeBlocklist(blocklist)) announcedBlocks.clear();
+  blocklist = next;
+
   // Switching archiving off is the moment to write out whatever is waiting;
   // switching the manifests off means dropping it instead.
   if (settings.manifest === false) cancelManifests();
@@ -110,6 +122,7 @@ export async function consider(entry) {
     noteUnfetchable(entry);
     return;
   }
+  if (isBlocked(entry)) return;
   if (seen.has(entry.url)) return;
   if (isPlaylist(entry)) {
     considerPlaylist(entry);
@@ -124,6 +137,30 @@ export async function consider(entry) {
     enqueue(entry, rule);
     return; // first matching rule wins, so files land in one place
   }
+}
+
+/**
+ * Is this URL on the blocklist? Checked before the rules, so a blocked URL
+ * costs nothing: no fetch, no measurement, no row in the Saved list.
+ *
+ * Said once per pattern and host. A sprite CDN can be several hundred requests
+ * on one page, and a line per request would bury everything else — but saying
+ * nothing at all is how the blob case became so hard to work out.
+ */
+function isBlocked(entry) {
+  const pattern = blockedBy(entry.url, blocklist);
+  if (!pattern) return false;
+  const key = `${pattern} ${hostOf(entry.url)}`;
+  if (!announcedBlocks.has(key)) {
+    announcedBlocks.add(key);
+    announce('skipped', entry.url, `blocked by ${pattern}`, 'blocklist');
+  }
+  return true;
+}
+
+/** The compiled list as one string, to tell one list from another. */
+function describeBlocklist(compiled) {
+  return compiled.map((entry) => entry.pattern).join('\n');
 }
 
 /**
@@ -220,6 +257,7 @@ export async function considerStart(entry) {
   if (entry.status !== undefined && (entry.status < 200 || entry.status >= 300)) return;
   if (entry.method === 'HEAD') return;
   if (!/^https?:/i.test(entry.url)) return;
+  if (isBlocked(entry)) return;
   if (seen.has(entry.url)) return;
 
   // Content-Length on a range response is the chunk, not the file. Judging a
@@ -559,5 +597,6 @@ export function resetSeen() {
   seen.clear();
   claimed.clear();
   announcedClaims.clear();
+  announcedBlocks.clear();
   chrome.storage.session.remove('archivedUrls').catch(() => {});
 }

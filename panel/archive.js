@@ -23,8 +23,11 @@ import {
   readHistory,
 } from '../src/history.js';
 import { fileUrlFor, manifestPathFor } from '../src/naming.js';
+import { compilePattern, splitPatterns } from '../src/blocklist.js';
 
 const SAVE_DEBOUNCE_MS = 400;
+/** A pattern of nothing but stars and slashes blocks the whole web. */
+const CATCH_ALL = /^[*/]+$/;
 
 let deps = null;
 let rules = [];
@@ -35,8 +38,9 @@ let activity = [];
 let saveTimer = null;
 
 /**
- * 'rules' or 'saved'. Saved first: the panel's job is to show what it kept,
- * and the rules are what you go and change when it kept the wrong thing.
+ * 'saved', 'rules' or 'blocked'. Saved first: the panel's job is to show what
+ * it kept, and the rules are what you go and change when it kept the wrong
+ * thing.
  */
 let view = 'saved';
 let saved = [];
@@ -94,6 +98,13 @@ export function pushArchiveEvent(event, nextTotals) {
   activity.push(event);
   if (activity.length > 60) activity.splice(0, activity.length - 60);
   if (nextTotals) totals = nextTotals;
+  // The Blocked tab lists the blocks itself, and renderActivity only knows
+  // about the list on the Rules tab, so a new block has to redraw the page.
+  if (view === 'blocked') {
+    if (event.rule === 'blocklist') render();
+    else paintTotals();
+    return;
+  }
   renderActivity();
 }
 
@@ -111,6 +122,12 @@ function render() {
     return;
   }
 
+  if (view === 'blocked') {
+    root.append(blockedSection());
+    paintTotals();
+    return;
+  }
+
   root.append(
     destinationRow(),
     manifestRow(),
@@ -125,8 +142,9 @@ function render() {
 function viewTabs() {
   const nav = el('nav', 'arch-tabs');
   for (const [id, label] of [
-    ['rules', 'Rules'],
     ['saved', 'Saved'],
+    ['rules', 'Rules'],
+    ['blocked', 'Blocked'],
   ]) {
     const button = el('button', 'arch-tab', label);
     button.type = 'button';
@@ -480,6 +498,95 @@ function shortUrl(url) {
   } catch {
     return url;
   }
+}
+
+// ------------------------------------------------------------------ blocked
+
+/**
+ * The blocklist: patterns never to archive, whatever a rule says.
+ *
+ * A box of lines rather than a list of rows with buttons. People arrive at a
+ * blocklist with several hosts in mind at once, often pasted from somewhere,
+ * and in a panel this narrow a row per pattern costs more than it gives.
+ */
+function blockedSection() {
+  const section = document.createDocumentFragment();
+  section.append(heading('Never archive'));
+  section.append(
+    note('One pattern per line. These win over every rule, so a URL that matches here is never fetched, measured or saved.'),
+  );
+
+  const box = el('textarea', 'arch-block-box');
+  box.rows = 7;
+  box.spellcheck = false;
+  box.placeholder = ['*.gstatic.com', 'analytics.example.com', '*/tracking/*'].join('\n');
+  box.value = (settings.blocklist || []).join('\n');
+
+  const status = el('p', 'note arch-block-status');
+
+  const describe = () => {
+    const lines = splitPatterns(box.value);
+    const usable = lines.map((line) => compilePattern(line)).filter(Boolean);
+    // Every pattern compiles -- the characters are escaped, so there is no
+    // such thing as a malformed one. What there is, is a pattern that blocks
+    // the lot, which looks like a working list and archives nothing.
+    const catchAll = usable.filter((entry) => CATCH_ALL.test(entry.pattern));
+    status.classList.toggle('is-bad', catchAll.length > 0);
+    if (catchAll.length) {
+      status.textContent = `${catchAll[0].pattern} matches every URL — nothing would be archived`;
+      return;
+    }
+    status.textContent = usable.length
+      ? `${usable.length} pattern${usable.length === 1 ? '' : 's'} · saved as you type`
+      : 'Nothing blocked. Every rule applies everywhere.';
+  };
+
+  box.addEventListener('input', () => {
+    describe();
+    queueSave(async () => {
+      settings.blocklist = splitPatterns(box.value);
+      await writeArchiveSettings(settings);
+    });
+  });
+  describe();
+
+  section.append(box, status);
+
+  section.append(heading('How a pattern is read'));
+  const help = el('dl', 'arch-block-help');
+  for (const [pattern, meaning] of [
+    ['*.gstatic.com', 'that host and anything under it, gstatic.com included'],
+    ['analytics.example.com', 'that host exactly, not its subdomains'],
+    ['*/tracking/*', 'any URL with /tracking/ in its path'],
+    ['https://cdn.x.test/sprites/*', 'one folder on one host'],
+  ]) {
+    help.append(el('dt', null, pattern), el('dd', null, meaning));
+  }
+  section.append(help);
+  section.append(
+    note('A pattern with a / in it is matched against the whole URL; one without is matched against the hostname. * stands for any run of characters.'),
+  );
+
+  section.append(heading('Blocked this session'));
+  const hits = activity.filter((event) => event.rule === 'blocklist');
+  if (!hits.length) {
+    section.append(note('Nothing yet. Each pattern is reported once per host, not once per request.'));
+  } else {
+    const list = el('div', 'arch-activity');
+    for (const event of hits.slice().reverse()) {
+      const row = el('div', 'arch-event is-skipped');
+      row.append(el('span', 'arch-event-mark', '×'));
+      const body = el('div', 'arch-event-body');
+      body.append(el('span', 'arch-event-url', shortUrl(event.url)));
+      body.append(el('span', 'arch-event-meta', event.detail));
+      row.append(body);
+      row.title = event.url;
+      list.append(row);
+    }
+    section.append(list);
+  }
+
+  return section;
 }
 
 // ------------------------------------------------------------------ saved

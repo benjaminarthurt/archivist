@@ -12,6 +12,7 @@ const suites = [
   { file: 'boot.test.mjs' },
   { file: 'archive.test.mjs' },
   { file: 'rules.test.mjs' },
+  { file: 'blocklist.test.mjs' },
   { file: 'hls.test.mjs' },
   { file: 'join.test.mjs' },
   { file: 'manifest.test.mjs' },
